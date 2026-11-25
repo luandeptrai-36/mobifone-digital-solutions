@@ -1,0 +1,30 @@
+# Cấu hình deploy Netlify — frontend static, API proxy về máy chủ AWS
+#
+# CÁCH DÙNG:
+# 1. Deploy phần backend lên AWS (xem api/README.md):
+#    - Máy chủ EC2/Lightsail chạy Apache/Nginx + PHP 7.4+ + MySQL
+#    - Upload thư mục `api/` và `database/` vào web root của máy chủ
+#    - Chỉnh `database/config.php` sang tài khoản MySQL thật (không dùng root/để trống)
+#    - Import `database/mobifone_enterprise.sql` vào MySQL
+#    - Gắn domain + HTTPS (Let's Encrypt / chứng chỉ Lightsail)
+# 2. Đổi dòng API_URL bên dưới thành domain máy chủ AWS của bạn
+#    (ví dụ: https://api.ten-mien-cua-ban.vn)
+# 3. Đẩy code lên Git và kết nối repo với Netlify — file này sẽ tự được nhận diện.
+
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+# Proxy mọi gọi API sang máy chủ AWS với status 200 (rewrite, giữ same-origin
+# để cookie session HttpOnly hoạt động bình thường — không cần CORS).
+[[redirects]]
+  from = "/api/*"
+  to = "https://API_URL_CUA_BAN/api/:splat"
+  status = 200
+  force = true
+
+# SPA: mọi route khác trả về index.html (React Router)
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
