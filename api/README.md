@@ -33,7 +33,7 @@ POST /api/auth.php { action: "register", ... } → tạo tài khoản customer m
 2. **Tạo tài khoản admin** (chạy 1 lần, từ thư mục `database/`):
 
    ```bash
-   php setup_admin.php admin@mobifone.vn 'mật khẩu của bạn'
+   php setup_admin.php admin@example.com 'mật khẩu của bạn'
    ```
 
    Mật khẩu chỉ được hash bcrypt và ghi vào MySQL — không lưu trong source.
@@ -73,7 +73,7 @@ Yêu cầu: host hỗ trợ **PHP 7.4+** và **MySQL** (shared hosting thông th
 4. Tạo tài khoản admin trên host (qua SSH hoặc terminal của host):
 
    ```bash
-   cd database && php setup_admin.php admin@mobifone.vn 'mật khẩu của bạn'
+   cd database && php setup_admin.php admin@example.com 'mật khẩu của bạn'
    ```
 
 5. Bật HTTPS — cookie session sẽ tự động có cờ `Secure`.
@@ -87,7 +87,7 @@ Nếu frontend nằm trên Netlify còn API nằm trên AWS, xem `netlify.toml`
 Mật khẩu không lưu ở bất kỳ file nào — chỉ là hash bcrypt trong DB. Cách nhanh nhất:
 
 ```bash
-cd database && php setup_admin.php admin@mobifone.vn 'mật khẩu mới'
+cd database && php setup_admin.php admin@example.com 'mật khẩu mới'
 ```
 
 (Script tự cập nhật nếu email đã tồn tại — không tạo trùng.)

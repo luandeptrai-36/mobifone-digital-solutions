@@ -258,19 +258,19 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 {priceTypeBadgeText}
               </span>
             </div>
-            <div className="flex items-baseline gap-1 mt-1.5 flex-wrap">
+            <div className="flex items-baseline gap-1.5 mt-1.5 min-w-0 whitespace-nowrap">
               {isContactPrice ? (
                 <span className="text-base sm:text-lg font-bold text-[#111111]">
                   {t('Liên hệ báo giá', 'Contact for Quote')}
                 </span>
               ) : (
                 <>
-                  <span className="text-lg font-bold text-[#111111] font-mono tabular-nums">
+                  <span className="text-lg font-bold text-[#111111] font-mono tabular-nums shrink-0">
                     {t('Từ', 'From')} {sanitizeText(product.startingPrice)}
                     {isTextUnverified(product.startingPrice) && <UnverifiedDot />}
                   </span>
                   {displayPricingUnit && (
-                    <span className="text-xs text-[#6B6B6B]">
+                    <span className="text-xs text-[#6B6B6B] truncate min-w-0">
                       {displayPricingUnit}
                     </span>
                   )}

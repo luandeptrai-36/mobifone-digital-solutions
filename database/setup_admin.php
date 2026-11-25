@@ -9,7 +9,7 @@
  * vào DB, không lưu trong bất kỳ file nào của source.
  *
  * Cách chạy (từ thư mục `database/`, terminal đã có PHP):
- *   php setup_admin.php admin@mobifone.vn 'MậtKhầuCủaBạn'            → tài khoản ADMIN
+ *   php setup_admin.php admin@example.com 'MậtKhầuCủaBạn'            → tài khoản ADMIN
  *   php setup_admin.php khachhang@mobifone.vn 'MậtKhẩuDemo' customer → tài khoản CUSTOMER
  *
  * Nếu email đã tồn tại trong bảng `users`, script sẽ CẬP NHẬT mật khẩu
@@ -31,7 +31,7 @@ $role     = $roleArg === 'admin' ? 'admin' : 'customer';
 
 if ($email === '' || $password === '') {
     fwrite(STDERR, "Cú pháp: php setup_admin.php <email> <mật khẩu> [admin|customer]\n");
-    fwrite(STDERR, "Ví dụ:   php setup_admin.php admin@mobifone.vn 'MậtKhẩuCủaBạn'\n");
+    fwrite(STDERR, "Ví dụ:   php setup_admin.php admin@example.com 'MậtKhẩuCủaBạn'\n");
     exit(1);
 }
 

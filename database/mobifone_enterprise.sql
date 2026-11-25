@@ -78,7 +78,7 @@ CREATE TABLE `users` (
 -- Tài khoản người dùng KHÔNG được seed trong file này để source code có thể
 -- công khai an toàn (không lộ bất kỳ hash mật khẩu nào). Sau khi Import xong,
 -- tạo tài khoản quản trị bằng 1 lệnh trong terminal (xem database/setup_admin.php):
---   php setup_admin.php admin@mobifone.vn 'mật khẩu của bạn'
+--   php setup_admin.php admin@example.com 'mật khẩu của bạn'
 
 -- ----------------------------------------------------------------------------
 -- 3. Bảng `products` - Danh mục Sản phẩm & Giải pháp Số MobiFone
@@ -384,19 +384,19 @@ INSERT INTO `audit_logs` (
  'Yêu cầu mua hàng & Dùng thử: abc (MobiFone Smart Cloud)', 'ORDER-ABC-01', 'cloud', 'Điện toán đám mây',
  'Khách hàng tạo yêu cầu mua hàng & đăng ký dùng thử 7 ngày mới từ cổng tư vấn.', '10.14.88.25 (Cổng Đăng Ký Trực Tuyến)', 'SHA256:8e4c1a9f2d7b3e6c'),
 
-('AUD-2026-104', '04/11/2026 14:15:20', 1762265720000, 'admin@mobifone.vn', 'approved', 'mobifone-smart-cloud',
+('AUD-2026-104', '04/11/2026 14:15:20', 1762265720000, 'admin@example.com', 'approved', 'mobifone-smart-cloud',
  'MobiFone Smart Cloud', 'CLOUD-IAAS-TIER3', 'cloud', 'Điện toán đám mây',
  'Phê duyệt chính thức đạt chuẩn thương mại hóa Tier-3 và Nghị định 53/2022/NĐ-CP.', '10.14.88.25 (MobiFone Secure IDC VPN)', 'SHA256:7f9b8c4d1e2a87c5'),
 
-('AUD-2026-103', '03/11/2026 16:42:10', 1762188130000, 'admin@mobifone.vn', 'approved', 'mobifone-ai-voicebot',
+('AUD-2026-103', '03/11/2026 16:42:10', 1762188130000, 'admin@example.com', 'approved', 'mobifone-ai-voicebot',
  'MobiFone AI Voice Studio', 'AI-VOICE-TTS', 'ai', 'Trí tuệ nhân tạo',
  'Nghiệm thu mô hình nhận diện và tổng hợp giọng nói tự nhiên, kết nối tổng đài doanh nghiệp.', '10.14.88.25 (MobiFone Secure IDC VPN)', 'SHA256:4a8e2b9c3f1d5e6a'),
 
-('AUD-2026-102', '02/11/2026 11:20:05', 1762082405000, 'admin.hoidong@mobifone.vn', 'rejected', 'mobifone-iot-fleet',
+('AUD-2026-102', '02/11/2026 11:20:05', 1762082405000, 'admin.hoidong@example.com', 'rejected', 'mobifone-iot-fleet',
  'MobiFone Smart IoT Fleet Tracking Pro', 'IOT-FLEET-TRACK', 'cloud', 'Điện toán đám mây & IoT',
  'Yêu cầu bổ sung phương án mã hóa dữ liệu vị trí GPS theo Nghị định 13/2023/NĐ-CP về bảo vệ dữ liệu cá nhân.', '10.14.88.19 (MobiFone Secure IDC VPN)', 'SHA256:9c1d4e8b2a7f0e3c'),
 
-('AUD-2026-101', '01/11/2026 09:30:45', 1761989445000, 'admin@mobifone.vn', 'approved', 'mobifone-econtract',
+('AUD-2026-101', '01/11/2026 09:30:45', 1761989445000, 'admin@example.com', 'approved', 'mobifone-econtract',
  'MobiFone e-Contract', 'OFFICE-ECONTRACT-CECA', 'office', 'Văn phòng số & Ký số',
  'Đạt chứng nhận CeCA của Bộ Công Thương, tích hợp dấu thời gian TSA quốc gia.', '10.14.88.25 (MobiFone Secure IDC VPN)', 'SHA256:2f7a9c3e1b8d4f0a');
 
