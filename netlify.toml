@@ -7,8 +7,7 @@
 #    - Chỉnh `database/config.php` sang tài khoản MySQL thật (không dùng root/để trống)
 #    - Import `database/mobifone_enterprise.sql` vào MySQL
 #    - Gắn domain + HTTPS (Let's Encrypt / chứng chỉ Lightsail)
-# 2. Đổi dòng API_URL bên dưới thành domain máy chủ AWS của bạn
-#    (ví dụ: https://api.ten-mien-cua-ban.vn)
+# 2. API_URL bên dưới đã trỏ về máy chủ AWS (16.178.128.185)
 # 3. Đẩy code lên Git và kết nối repo với Netlify — file này sẽ tự được nhận diện.
 
 [build]
@@ -19,7 +18,7 @@
 # để cookie session HttpOnly hoạt động bình thường — không cần CORS).
 [[redirects]]
   from = "/api/*"
-  to = "https://API_URL_CUA_BAN/api/:splat"
+  to = "http://16.178.128.185/api/:splat"
   status = 200
   force = true
 

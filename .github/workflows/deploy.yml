@@ -1,0 +1,66 @@
+# CI/CD: mỗi lần push lên main -> build -> deploy đồng thời lên AWS EC2 + Netlify
+#
+# Cần tạo các Secrets trong GitHub (Repo -> Settings -> Secrets and variables -> Actions):
+#   SSH_HOST         = IP (hoặc domain) của máy chủ AWS, ví dụ 12.34.56.78
+#   SSH_USER         = user SSH, ví dụ ubuntu / ec2-user / admin
+#   SSH_PRIVATE_KEY  = nội dung FULL của private key (.pem hoặc id_ed25519),
+#                      bao gồm cả dòng "-----BEGIN ... KEY-----"
+#   SSH_PATH         = (tuỳ chọn) thư mục web root, mặc định /var/www/html
+#   NETLIFY_AUTH_TOKEN = Netlify -> User settings -> Applications -> Personal access tokens
+#   NETLIFY_SITE_ID    = Netlify -> Site configuration -> Site details -> Site ID
+
+name: Deploy to AWS + Netlify
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: # cho phép chạy thủ công từ tab Actions
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: true # đang deploy dở mà push mới -> huỷ bản cũ, chạy bản mới
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Lấy code
+        uses: actions/checkout@v4
+
+      - name: Cài Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Cài dependencies
+        run: npm ci
+
+      - name: Build production
+        run: npm run build
+
+      # ---------- 1. Deploy lên AWS EC2 (frontend dist/) ----------
+      - name: Deploy lên AWS
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PATH: ${{ secrets.SSH_PATH }}
+        run: |
+          DEST_PATH="${SSH_PATH:-/var/www/html}"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/key
+          chmod 600 ~/.ssh/key
+          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          echo "Đang rsync dist/ -> $SSH_USER@$SSH_HOST:$DEST_PATH"
+          rsync -avz --delete dist/ "$SSH_USER@$SSH_HOST:$DEST_PATH/"
+          echo "✅ Deploy AWS xong"
+
+      # ---------- 2. Deploy lên Netlify (frontend dist/) ----------
+      - name: Deploy lên Netlify
+        env:
+          NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
+          NETLIFY_SITE_ID: ${{ secrets.NETLIFY_SITE_ID }}
+        run: |
+          npx -y netlify-cli deploy --prod --dir=dist --message "Deploy từ commit $GITHUB_SHA"
+          echo "✅ Deploy Netlify xong"

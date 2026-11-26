@@ -921,14 +921,8 @@ export const ConsultationView: React.FC<ConsultationViewProps> = ({
                           Dự toán tham chiếu (Sau POC):
                         </span>
                         <span className="font-extrabold text-[#0055A5] text-sm mt-0.5 block">
-                          {import.meta.env.PROD ? (
-                            t('Liên hệ để biết thêm', 'Contact us for details')
-                          ) : (
-                            <>
-                              {totalPricedEstimate > 0 ? `${t('Từ', 'From')} ${formatVND(totalPricedEstimate)}` : t('Liên hệ báo giá', 'Contact for quote')}
-                              <UnverifiedDot />
-                            </>
-                          )}
+                          {totalPricedEstimate > 0 ? `${t('Từ', 'From')} ${formatVND(totalPricedEstimate)}` : t('Liên hệ báo giá', 'Contact for quote')}
+                          <UnverifiedDot />
                         </span>
                         <span className="text-[10px] text-[#6B6B6B]">
                           Theo đơn giá niêm yết tham chiếu
@@ -1033,14 +1027,8 @@ export const ConsultationView: React.FC<ConsultationViewProps> = ({
                   </div>
                   <div className="text-right">
                     <span className="font-extrabold text-sm text-[#0055A5] block">
-                      {import.meta.env.PROD ? (
-                        t('Liên hệ để biết thêm', 'Contact us for details')
-                      ) : (
-                        <>
-                          {totalPricedEstimate > 0 ? `${t('Từ', 'From')} ${formatVND(totalPricedEstimate)}` : t('Liên hệ báo giá', 'Contact for quote')}
-                          <UnverifiedDot />
-                        </>
-                      )}
+                      {totalPricedEstimate > 0 ? `${t('Từ', 'From')} ${formatVND(totalPricedEstimate)}` : t('Liên hệ báo giá', 'Contact for quote')}
+                      <UnverifiedDot />
                     </span>
                   </div>
                 </div>
@@ -1183,14 +1171,8 @@ export const ConsultationView: React.FC<ConsultationViewProps> = ({
               <div className="flex items-center justify-between text-xs py-2 pt-2.5 font-medium mt-1">
                 <span className="text-[#111111] font-bold">Dự toán tham chiếu (Sau POC):</span>
                 <span className="font-extrabold text-[#0055A5] text-sm">
-                  {import.meta.env.PROD ? (
-                    t('Liên hệ để biết thêm', 'Contact us for details')
-                  ) : (
-                    <>
-                      {totalPricedEstimate > 0 ? `${t('Từ', 'From')} ${formatVND(totalPricedEstimate)}` : t('Liên hệ báo giá', 'Contact for quote')}
-                      <UnverifiedDot />
-                    </>
-                  )}
+                  {totalPricedEstimate > 0 ? `${t('Từ', 'From')} ${formatVND(totalPricedEstimate)}` : t('Liên hệ báo giá', 'Contact for quote')}
+                  <UnverifiedDot />
                 </span>
               </div>
             </div>

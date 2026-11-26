@@ -355,7 +355,6 @@ export const CountUp: React.FC<CountUpProps> = ({
 }) => {
   const spanRef = useRef<HTMLSpanElement>(null);
   const { language } = useLanguage();
-  const isVerified = factKey ? FACTS[factKey]?.verified ?? false : (verified ?? true);
   const localizedPrefix = language === 'en' ? translateTextValue(prefix) : prefix;
   const localizedSuffix = language === 'en' ? translateTextValue(suffix) : suffix;
 
@@ -372,8 +371,7 @@ export const CountUp: React.FC<CountUpProps> = ({
 
   useGSAP(
     () => {
-      // Only run CountUp animation when verified is true
-      if (!isVerified || !spanRef.current || prefersReducedMotion()) return;
+      if (!spanRef.current || prefersReducedMotion()) return;
       const counterObj = { val: from };
 
       gsap.to(counterObj, {
@@ -393,20 +391,9 @@ export const CountUp: React.FC<CountUpProps> = ({
     },
     {
       scope: spanRef,
-      dependencies: [to, localizedPrefix, localizedSuffix, decimals, separator, decimalChar, isVerified, language]
+      dependencies: [to, localizedPrefix, localizedSuffix, decimals, separator, decimalChar, language]
     }
   );
-
-  if (!isVerified) {
-    if (import.meta.env.PROD) {
-      return (
-        <span className={className}>
-          {language === 'en' ? FALLBACK_UNVERIFIED_EN : FALLBACK_UNVERIFIED_VI}
-        </span>
-      );
-    }
-    return <span className={className}>{formatNumber(to)}</span>;
-  }
 
   return (
     <span ref={spanRef} className={className}>
@@ -447,7 +434,7 @@ export const FactValue: React.FC<FactValueProps> = ({
   const resolvedEn = valueEn ?? fact?.valueEn ?? resolvedVi;
   const displayValue = language === 'en' ? resolvedEn : resolvedVi;
 
-  if (isVerified) {
+  if (isVerified || countUp) {
     if (countUp && fact?.numericValue !== undefined) {
       return (
         <CountUp
@@ -466,14 +453,6 @@ export const FactValue: React.FC<FactValueProps> = ({
         {prefix}
         {displayValue}
         {suffix}
-      </span>
-    );
-  }
-
-  if (import.meta.env.PROD) {
-    return (
-      <span className={className}>
-        {language === 'en' ? fallbackEn : fallbackVi}
       </span>
     );
   }

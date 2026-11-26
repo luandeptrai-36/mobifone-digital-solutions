@@ -66,9 +66,6 @@ export const PricingCalculatorView: React.FC<PricingCalculatorViewProps> = ({
   };
 
   const renderComputedPrice = (amount: number) => {
-    if (import.meta.env.PROD) {
-      return t('Liên hệ để biết thêm', 'Contact us for details');
-    }
     return (
       <>
         {formatVND(amount)}
@@ -80,8 +77,8 @@ export const PricingCalculatorView: React.FC<PricingCalculatorViewProps> = ({
   const handleExportQuote = () => {
     const summary =
       language === 'en'
-        ? `Estimated Configuration: Cloud (${cloudVcpu} vCPU, ${cloudStorageTB}TB NVMe) + e-Contract (${eContractDocsPerYear} docs/yr) + AI Voice (${aiMinutesPerMonth} mins/mo) + SOC (${socPackage.toUpperCase()}). Billing Cycle: ${billingCycle === 'annual' ? 'Annual (-15%)' : 'Monthly'}. Est. Total: ${import.meta.env.PROD ? 'Contact us for details' : formatVND(finalMonthlyTotal) + '/month'}.`
-        : `Dự toán cấu hình: Cloud (${cloudVcpu} vCPU, ${cloudStorageTB}TB NVMe) + e-Contract (${eContractDocsPerYear} HĐ/năm) + AI Voice (${aiMinutesPerMonth} phút/tháng) + SOC (${socPackage.toUpperCase()}). Chu kỳ: ${billingCycle === 'annual' ? 'Hàng năm (-15%)' : 'Hàng tháng'}. Tổng dự kiến: ${import.meta.env.PROD ? 'Liên hệ để biết thêm' : formatVND(finalMonthlyTotal) + '/tháng'}.`;
+        ? `Estimated Configuration: Cloud (${cloudVcpu} vCPU, ${cloudStorageTB}TB NVMe) + e-Contract (${eContractDocsPerYear} docs/yr) + AI Voice (${aiMinutesPerMonth} mins/mo) + SOC (${socPackage.toUpperCase()}). Billing Cycle: ${billingCycle === 'annual' ? 'Annual (-15%)' : 'Monthly'}. Est. Total: ${formatVND(finalMonthlyTotal) + '/month'}.`
+        : `Dự toán cấu hình: Cloud (${cloudVcpu} vCPU, ${cloudStorageTB}TB NVMe) + e-Contract (${eContractDocsPerYear} HĐ/năm) + AI Voice (${aiMinutesPerMonth} phút/tháng) + SOC (${socPackage.toUpperCase()}). Chu kỳ: ${billingCycle === 'annual' ? 'Hàng năm (-15%)' : 'Hàng tháng'}. Tổng dự kiến: ${formatVND(finalMonthlyTotal) + '/tháng'}.`;
     onRequestQuoteWithSummary(summary);
   };
 
@@ -321,14 +318,8 @@ export const PricingCalculatorView: React.FC<PricingCalculatorViewProps> = ({
                       <p className="text-[11px] text-[#6B6B6B] mt-1 leading-relaxed">{tier.desc}</p>
                     </div>
                     <div className="text-xs font-mono font-bold text-[#0055A5] mt-3">
-                      {!tier.verified && import.meta.env.PROD ? (
-                        t('Liên hệ để biết thêm', 'Contact us for details')
-                      ) : (
-                        <>
-                          {tier.price}
-                          {!tier.verified && <UnverifiedDot />}
-                        </>
-                      )}
+                      {tier.price}
+                      {!tier.verified && <UnverifiedDot />}
                     </div>
                   </button>
                 ))}
@@ -404,14 +395,8 @@ export const PricingCalculatorView: React.FC<PricingCalculatorViewProps> = ({
                     Chi phí ước tính sau thời gian dùng thử:
                   </span>
                   <span className="text-3xl font-bold text-white font-mono">
-                    {import.meta.env.PROD ? (
-                      t('Liên hệ để biết thêm', 'Contact us for details')
-                    ) : (
-                      <>
-                        <CountUp to={finalMonthlyTotal} separator="." suffix={t(' VNĐ', ' VND')} duration={0.8} />
-                        <UnverifiedDot />
-                      </>
-                    )}
+                    <CountUp to={finalMonthlyTotal} separator="." suffix={t(' VNĐ', ' VND')} duration={0.8} />
+                    <UnverifiedDot />
                   </span>
                 </div>
 

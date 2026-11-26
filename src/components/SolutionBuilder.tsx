@@ -125,9 +125,7 @@ export const SolutionBuilder: React.FC<SolutionBuilderProps> = ({
 
   const handleApplyBundle = () => {
     const productNames = selectedProducts.map((p) => p.name).join(' + ');
-    const priceText = import.meta.env.PROD
-      ? t('Liên hệ để biết thêm', 'Contact us for details')
-      : formatVND(finalBundleMonthlyCost) + t('/tháng', '/month');
+    const priceText = formatVND(finalBundleMonthlyCost) + t('/tháng', '/month');
     const summary =
       language === 'en'
         ? `[${currentProfile.name} Bundle]: ${productNames} (Bundle Discount -${bundleDiscountRate * 100}%, Est.: ${priceText})`
@@ -336,7 +334,7 @@ export const SolutionBuilder: React.FC<SolutionBuilderProps> = ({
             <div className="flex items-center justify-between text-xs text-white/60">
               <span>{t('Tổng đơn giá niêm yết', 'List Price Total')} ({selectedProducts.length} {t('giải pháp', 'solutions')}):</span>
               <span className="line-through font-mono">
-                {import.meta.env.PROD ? t('Liên hệ', 'Contact us') : formatVND(rawBundleMonthlyCost)}
+                {formatVND(rawBundleMonthlyCost)}
               </span>
             </div>
 
@@ -345,14 +343,8 @@ export const SolutionBuilder: React.FC<SolutionBuilderProps> = ({
                 Giá ưu đãi Tổ hợp / tháng:
               </span>
               <span className="text-2xl sm:text-3xl font-bold text-emerald-400 font-mono">
-                {import.meta.env.PROD ? (
-                  t('Liên hệ để biết thêm', 'Contact us for details')
-                ) : (
-                  <>
-                    <CountUp to={finalBundleMonthlyCost} separator="." suffix={t(' VNĐ', ' VND')} duration={0.7} />
-                    <UnverifiedDot />
-                  </>
-                )}
+                <CountUp to={finalBundleMonthlyCost} separator="." suffix={t(' VNĐ', ' VND')} duration={0.7} />
+                <UnverifiedDot />
               </span>
             </div>
             <p className="text-[11px] text-white/50 mt-1">

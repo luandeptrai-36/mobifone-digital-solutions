@@ -271,65 +271,15 @@ export const FACTS: Record<FactKey, FactEntry> = {
   }
 };
 
-export const UNVERIFIED_TOOLTIP_TEXT = 'Số liệu mẫu - cần xác minh trước khi công bố';
-
 export function getFactText(key: FactKey, lang: 'vi' | 'en' = 'vi'): string {
   const fact = FACTS[key];
   if (!fact) return '';
-  if (!fact.verified && import.meta.env.PROD) {
-    return lang === 'en' ? FALLBACK_UNVERIFIED_EN : FALLBACK_UNVERIFIED_VI;
-  }
   return lang === 'en' ? fact.valueEn : fact.valueVi;
 }
 
 export const getFact = getFactText;
 
-export function isTextUnverified(text: string): boolean {
-  if (!text) return false;
-  const unverifiedPatterns = [
-    '8+',
-    '63/63',
-    '99.99%',
-    '99.95%',
-    '99.9%',
-    'ISO 27001',
-    '200ms',
-    '99.8%',
-    '65%',
-    '40 Gbps',
-    '128K',
-    '280.000',
-    '2.500.000',
-    '450.000',
-    '320.000',
-    '350.000',
-    '270.000',
-    '500.000',
-    '1.500.000',
-    '180.000',
-    '900.000',
-    '1.200.000',
-    '8.500.000',
-    '18.500.000',
-    '5.000.000',
-    '1.800.000',
-    '65.000',
-    '280,000',
-    '2,500,000',
-    '450,000',
-    '320,000',
-    '350,000',
-    '270,000',
-    '500,000',
-    '1,500,000',
-    '180,000',
-    '900,000',
-    '1,200,000',
-    '8,500,000',
-    '18,500,000',
-    '5,000,000',
-    '1,800,000',
-    '65,000'
-  ];
-  return unverifiedPatterns.some((pattern) => text.includes(pattern));
+// Trang web minh họa (demo) — không đánh dấu "chưa xác minh" trên giao diện.
+export function isTextUnverified(_text: string): boolean {
+  return false;
 }
