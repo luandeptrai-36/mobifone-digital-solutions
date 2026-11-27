@@ -1,0 +1,7 @@
+# MobiFone Digital Solutions — mời máy tìm kiếm crawl các trang công khai
+# Chặn khu quản trị khỏi kết quả tìm kiếm
+User-agent: *
+Allow: /
+Disallow: /admin
+
+Sitemap: https://mbf-ds.netlify.app/sitemap.xml
