@@ -49,13 +49,17 @@ jobs:
         run: |
           DEST_PATH="${SSH_PATH:-/var/www/html}"
           mkdir -p ~/.ssh
-          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/key
+          # tr -d '\r': key nếu bị CRLF (từ Windows) sẽ bị ssh từ chối
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/key
           chmod 600 ~/.ssh/key
           ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
           echo "Đang rsync dist/ -> $SSH_USER@$SSH_HOST:$DEST_PATH"
           # --exclude api/ database/: chúng KHÔNG nằm trong dist/ nhưng đang chạy trên
           # server (backend PHP) — nếu không exclude, --delete sẽ XÓA chúng mất.
-          rsync -avz --delete --exclude=api --exclude=database dist/ "$SSH_USER@$SSH_HOST:$DEST_PATH/"
+          # -e ssh -i ~/.ssh/key: bắt rsync DÙNG key vừa ghi (bug cũ: ghi key mà không dùng)
+          rsync -avz --delete --exclude=api --exclude=database \
+            -e "ssh -i ~/.ssh/key -o StrictHostKeyChecking=no" \
+            dist/ "$SSH_USER@$SSH_HOST:$DEST_PATH/"
           echo "✅ Deploy AWS xong"
 
       # ---------- 2. Deploy lên Netlify (frontend dist/) ----------
