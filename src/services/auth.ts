@@ -55,6 +55,14 @@ export function isValidEmailFormat(email: string): boolean {
  */
 const AUTH_ENDPOINT = '/api/auth.php';
 
+/**
+ * Google OAuth 2.0 Client ID (Google Identity Services).
+ * Tạo trong Google Cloud Console -> APIs & Services -> Credentials.
+ * PHẢI trùng với Client ID trong api/auth.php (backend xác minh ID token với Google).
+ * Để trống ('') => nút "Đăng nhập bằng Google" tự ẩn.
+ */
+export const GOOGLE_CLIENT_ID = '';
+
 interface AuthApiResponse {
   ok: boolean;
   user?: {
@@ -155,6 +163,26 @@ export const authService = {
       throw new Error(SERVER_UNREACHABLE);
     }
     throw new Error(body?.error || 'Sai email hoặc mật khẩu');
+  },
+
+  /**
+   * Logs in with a Google ID token (from the "Sign in with Google" button).
+   * The ID token is verified SERVER-SIDE against Google (api/auth.php:
+   * action `google_login`) before a session cookie is created; new Google
+   * users are auto-registered as customers in the `users` table.
+   */
+  async loginWithGoogle(credential: string): Promise<AuthUser> {
+    const { status, body } = await authRequest('google_login', { credential });
+    if (status === 200 && body?.ok && body.user) {
+      sessionUser = toAuthUser(body.user);
+      return { ...sessionUser };
+    }
+    if (status === 0) {
+      throw new Error(SERVER_UNREACHABLE);
+    }
+    throw new Error(
+      body?.error || 'Đăng nhập bằng Google không thành công. Vui lòng thử lại.'
+    );
   },
 
   /**

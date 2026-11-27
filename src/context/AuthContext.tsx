@@ -11,6 +11,7 @@ interface AuthContextValue {
   authNotice: string | null;
   clearAuthNotice: () => void;
   login: (email: string, password: string) => Promise<AuthUser>;
+  loginWithGoogle: (credential: string) => Promise<AuthUser>;
   register: (input: RegisterInput) => Promise<AuthUser>;
   logout: () => Promise<void>;
 }
@@ -100,6 +101,18 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
     return loggedInUser;
   }, []);
 
+  const loginWithGoogle = useCallback(async (credential: string): Promise<AuthUser> => {
+    stopAllActiveOrderStreams();
+    setAuthNotice(null);
+
+    const loggedInUser = await authService.loginWithGoogle(credential);
+    setUser(loggedInUser);
+    if (loggedInUser.role === 'admin') {
+      recordAuthAuditEvent('login', loggedInUser.email, loggedInUser.name);
+    }
+    return loggedInUser;
+  }, []);
+
   const register = useCallback(async (input: RegisterInput): Promise<AuthUser> => {
     stopAllActiveOrderStreams();
     setAuthNotice(null);
@@ -133,10 +146,11 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({
       authNotice,
       clearAuthNotice,
       login,
+      loginWithGoogle,
       register,
       logout,
     }),
-    [user, isLoading, authNotice, clearAuthNotice, login, register, logout]
+    [user, isLoading, authNotice, clearAuthNotice, login, loginWithGoogle, register, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

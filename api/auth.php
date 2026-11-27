@@ -12,6 +12,7 @@
  *   { "action": "login",    "email": "...", "password": "..." }
  *   { "action": "register", "email": "...", "password": "...", "name": "...",
  *     "companyName": "...", "phone": "...", "taxId": "..." }
+ *   { "action": "google_login", "credential": "<Google ID token từ nút Đăng nhập bằng Google>" }
  *   { "action": "me" }
  *   { "action": "logout" }
  *
@@ -21,6 +22,15 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../database/config.php';
+
+// ---------------------------------------------------------------------------
+// Đăng nhập bằng Google (Google Identity Services)
+// ---------------------------------------------------------------------------
+// OAuth 2.0 Client ID (dạng xxxxxxxx.apps.googleusercontent.com) — tạo trong
+// Google Cloud Console -> APIs & Services -> Credentials (Web application).
+// File src/services/auth.ts (frontend) PHẢI dùng đúng ID này để nút Google hiển thị.
+// Để trống ('') => tính năng tắt, backend từ chối action google_login.
+const GOOGLE_CLIENT_ID = '';
 
 // ---------------------------------------------------------------------------
 // Session: cookie HttpOnly (JS không đọc được), SameSite=Lax, Secure khi HTTPS
@@ -117,6 +127,56 @@ function fetchUserByEmail(PDO $pdo, string $email): ?array
     $stmt->execute([$email]);
     $row = $stmt->fetch();
     return $row === false ? null : $row;
+}
+
+/** Gọi HTTPS GET (ưu tiên cURL, fallback file_get_contents). */
+function httpGet(string $url): string|false
+{
+    if (function_exists('curl_init')) {
+        $ch = curl_init($url);
+        curl_setopt_array($ch, [
+            CURLOPT_RETURNTRANSFER => true,
+            CURLOPT_FOLLOWLOCATION => true,
+            CURLOPT_TIMEOUT        => 10,
+        ]);
+        $result = curl_exec($ch);
+        curl_close($ch);
+        return is_string($result) ? $result : false;
+    }
+    $ctx = stream_context_create(['http' => ['method' => 'GET', 'timeout' => 10]]);
+    return @file_get_contents($url, false, $ctx);
+}
+
+/**
+ * Xác minh Google ID Token với chính Google (tokeninfo endpoint).
+ * Trả về payload nếu token HỢP LỆ (đúng aud + email đã xác minh + chưa hết hạn),
+ * ngược lại trả về null. Chữ ký số của token do Google kiểm tra — client không
+ * thể gửi token giả mạo.
+ */
+function verifyGoogleIdToken(string $idToken): ?array
+{
+    $raw = httpGet('https://oauth2.googleapis.com/tokeninfo?id_token=' . urlencode($idToken));
+    if ($raw === false || $raw === '') {
+        return null;
+    }
+    $payload = json_decode($raw, true);
+    if (!is_array($payload)) {
+        return null;
+    }
+    if (($payload['aud'] ?? '') !== GOOGLE_CLIENT_ID) {
+        return null; // token được cấp cho một ứng dụng khác
+    }
+    if ((int) ($payload['exp'] ?? 0) < time()) {
+        return null; // token đã hết hạn
+    }
+    $verified = (string) ($payload['email_verified'] ?? 'false');
+    if ($verified !== 'true' && $verified !== '1') {
+        return null;
+    }
+    if (!isValidEmailFormat((string) ($payload['email'] ?? ''))) {
+        return null;
+    }
+    return $payload;
 }
 
 /** Đăng session cho người dùng (chống session fixation). */
@@ -306,6 +366,57 @@ try {
 
             establishSession($row);
             jsonResponse(['ok' => true, 'user' => userRowToAuthUser($row)]);
+
+        // -----------------------------------------------------------------
+        case 'google_login':   // Đăng nhập bằng tài khoản Google
+        // -----------------------------------------------------------------
+            $credential = trim((string) ($body['credential'] ?? ''));
+            if ($credential === '' || GOOGLE_CLIENT_ID === '') {
+                jsonResponse(['ok' => false, 'error' => 'Đăng nhập bằng Google chưa được cấu hình.'], 400);
+            }
+
+            assertNotThrottled();
+
+            // Xác minh ID token với Google — không tin bất kỳ gì client tự khai
+            $payload = verifyGoogleIdToken($credential);
+            if ($payload === null) {
+                recordLoginFailure();
+                jsonResponse(['ok' => false, 'error' => 'Xác thực Google không thành công. Vui lòng thử lại.'], 401);
+            }
+
+            $email = normalizeEmail((string) $payload['email']);
+            $name  = trim((string) ($payload['name'] ?? ''));
+
+            $pdo = getDbConnection();
+            $row = fetchUserByEmail($pdo, $email);
+            $isNewAccount = false;
+
+            // Chưa có tài khoản -> tự tạo tài khoản customer từ hồ sơ Google
+            if ($row === null) {
+                $stmt = $pdo->prepare(
+                    'INSERT INTO users (email, password_hash, company_name, tax_id, contact_name, phone, tier, role, is_active)
+                     VALUES (?, ?, ?, NULL, ?, NULL, ?, ?, 1)'
+                );
+                $stmt->execute([
+                    mb_substr($email, 0, 150),
+                    // Tài khoản Google không dùng mật khẩu -> gán chuỗi ngẫu nhiên không thể đoán
+                    password_hash(bin2hex(random_bytes(24)), PASSWORD_DEFAULT),
+                    mb_substr($name !== '' ? $name : $email, 0, 255),
+                    mb_substr($name !== '' ? $name : explode('@', $email)[0], 0, 150),
+                    'Standard',
+                    'customer',
+                ]);
+                $row          = fetchUserById($pdo, (int) $pdo->lastInsertId());
+                $isNewAccount = $row !== null;
+            }
+
+            if ($row === null || (int) $row['is_active'] !== 1) {
+                jsonResponse(['ok' => false, 'error' => 'Tài khoản đang bị vô hiệu hóa.'], 403);
+            }
+
+            clearLoginFailures();
+            establishSession($row);
+            jsonResponse(['ok' => true, 'user' => userRowToAuthUser($row), 'newAccount' => $isNewAccount]);
 
         // -----------------------------------------------------------------
         default:

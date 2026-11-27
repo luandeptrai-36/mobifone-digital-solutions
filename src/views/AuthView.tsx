@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { ScrollReveal } from '../components/ScrollReveal';
 import { ViewMode, UserSession } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { normalizeEmail, isValidEmailFormat } from '../services/auth';
+import { normalizeEmail, isValidEmailFormat, GOOGLE_CLIENT_ID, AuthUser } from '../services/auth';
 import { useLanguage } from '../context/LanguageContext';
 import {
   Building,
@@ -44,6 +44,34 @@ interface RegisterFieldErrors {
 
 const MAX_FAILED_ATTEMPTS = 5;
 const LOCKOUT_DURATION_SECONDS = 30;
+
+// Kiểu tối thiểu cho Google Identity Services (script https://accounts.google.com/gsi/client)
+// — không cần cài thêm package ngoài.
+interface GoogleAccountsId {
+  initialize: (config: {
+    client_id: string;
+    callback: (response: { credential?: string }) => void;
+  }) => void;
+  renderButton: (
+    element: HTMLElement,
+    options: {
+      type?: string;
+      theme?: string;
+      size?: string;
+      shape?: string;
+      text?: string;
+      language?: string;
+      width?: number;
+    }
+  ) => void;
+}
+
+function getGoogleAccountsId(): GoogleAccountsId | undefined {
+  const google = (window as unknown as {
+    google?: { accounts?: { id?: GoogleAccountsId } };
+  }).google;
+  return google?.accounts?.id;
+}
 
 function isValidVietnamPhone(rawPhone: string): boolean {
   const cleaned = rawPhone.replace(/[\s.-]/g, '');
@@ -121,7 +149,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
   onNavigate,
 }) => {
   const { language, t } = useLanguage();
-  const { user, isAdmin, login, register, logout, authNotice, clearAuthNotice } = useAuth();
+  const { user, isAdmin, login, loginWithGoogle, register, logout, authNotice, clearAuthNotice } = useAuth();
 
   const [mode, setMode] = useState<'login' | 'signup'>(initialMode);
 
@@ -297,6 +325,27 @@ export const AuthView: React.FC<AuthViewProps> = ({
     return !Object.values(nextErrors).some(Boolean);
   };
 
+  /** Luồng chung sau khi đăng nhập thành công (email/mật khẩu hoặc Google). */
+  const completeLogin = (authUser: AuthUser) => {
+    setFailedAttempts(0);
+    setLockoutSeconds(0);
+
+    onLoginSuccess?.({
+      isLoggedIn: true,
+      email: authUser.email,
+      companyName: authUser.companyName || authUser.name,
+      taxId: authUser.taxId || '',
+      tier: 'Enterprise VIP',
+      role: authUser.role,
+    });
+
+    if (authUser.role === 'admin') {
+      onNavigate('admin', { replace: true });
+    } else {
+      onNavigate('home', { replace: true });
+    }
+  };
+
   const handleLoginSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isSubmitting || isLockedOut) return;
@@ -309,23 +358,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
     try {
       const authUser = await login(cleanEmail, loginPassword);
-      setFailedAttempts(0);
-      setLockoutSeconds(0);
-
-      onLoginSuccess?.({
-        isLoggedIn: true,
-        email: authUser.email,
-        companyName: authUser.companyName || authUser.name,
-        taxId: authUser.taxId || '',
-        tier: 'Enterprise VIP',
-        role: authUser.role,
-      });
-
-      if (authUser.role === 'admin') {
-        onNavigate('admin', { replace: true });
-      } else {
-        onNavigate('home', { replace: true });
-      }
+      completeLogin(authUser);
     } catch {
       const nextAttempts = failedAttempts + 1;
       setFailedAttempts(nextAttempts);
@@ -338,6 +371,81 @@ export const AuthView: React.FC<AuthViewProps> = ({
       setIsSubmitting(false);
     }
   };
+
+  // ----- Đăng nhập bằng Google (Google Identity Services) -----
+  const googleBtnRef = useRef<HTMLDivElement | null>(null);
+  const googleCredentialHandlerRef = useRef<(credential: string) => void>(() => {});
+
+  const handleGoogleCredential = async (credential: string) => {
+    if (isSubmitting || isLockedOut) return;
+
+    setErrorMsg('');
+    clearAuthNotice();
+    setIsSubmitting(true);
+
+    try {
+      const authUser = await loginWithGoogle(credential);
+      completeLogin(authUser);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : t('Đăng nhập bằng Google không thành công.', 'Google sign-in failed.')
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // Luôn giữ bản mới nhất của handler (tránh stale closure trong callback Google)
+  useEffect(() => {
+    googleCredentialHandlerRef.current = (credential: string) => {
+      void handleGoogleCredential(credential);
+    };
+  });
+
+  // Tải script GSI + vẽ nút "Đăng nhập bằng Google" khi đang ở form đăng nhập
+  useEffect(() => {
+    if (mode !== 'login' || !GOOGLE_CLIENT_ID) return;
+
+    const renderGoogleButton = () => {
+      const gsi = getGoogleAccountsId();
+      if (!gsi || !googleBtnRef.current) return;
+      gsi.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: (response) => {
+          if (response.credential) {
+            googleCredentialHandlerRef.current(response.credential);
+          }
+        },
+      });
+      // Xóa nút cũ (nếu có) trước khi vẽ lại khi quay lại tab đăng nhập
+      googleBtnRef.current.innerHTML = '';
+      gsi.renderButton(googleBtnRef.current, {
+        type: 'standard',
+        theme: 'outline',
+        size: 'large',
+        shape: 'pill',
+        text: 'signin_with',
+        language: 'vi',
+        width: 340,
+      });
+    };
+
+    const SCRIPT_ID = 'google-gsi-client';
+    const existing = document.getElementById(SCRIPT_ID);
+    if (existing) {
+      renderGoogleButton();
+      return;
+    }
+    const script = document.createElement('script');
+    script.id = SCRIPT_ID;
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = renderGoogleButton;
+    document.head.appendChild(script);
+  }, [mode]);
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -611,6 +719,23 @@ export const AuthView: React.FC<AuthViewProps> = ({
                     )}
                   </button>
                 </div>
+
+                {GOOGLE_CLIENT_ID && (
+                  <div className="pt-1">
+                    <div className="flex items-center gap-3" aria-hidden="true">
+                      <span className="h-px flex-1 bg-[#0B5CD5]/10" />
+                      <span className="text-[11px] text-slate-400">{t('hoặc', 'or')}</span>
+                      <span className="h-px flex-1 bg-[#0B5CD5]/10" />
+                    </div>
+                    <div className="mt-3 flex justify-center" ref={googleBtnRef} />
+                    <p className="mt-2 text-center text-[10px] text-slate-400">
+                      {t(
+                        'Lần đầu đăng nhập bằng Google, hệ thống tự tạo tài khoản khách hàng cho bạn.',
+                        'On first Google sign-in, a customer account is created for you automatically.'
+                      )}
+                    </p>
+                  </div>
+                )}
 
                 <div className="pt-3 border-t border-[#0B5CD5]/10 text-center text-xs text-[#334155]">
                   <span>{t('Chưa có tài khoản khách hàng?', "Don't have a customer account?")} </span>
