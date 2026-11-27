@@ -57,7 +57,9 @@ jobs:
           # --exclude api/ database/: chúng KHÔNG nằm trong dist/ nhưng đang chạy trên
           # server (backend PHP) — nếu không exclude, --delete sẽ XÓA chúng mất.
           # -e ssh -i ~/.ssh/key: bắt rsync DÙNG key vừa ghi (bug cũ: ghi key mà không dùng)
+          # --rsync-path="sudo rsync": /var/www/html thuộc www-data, ubuntu cần sudo để ghi
           rsync -avz --delete --exclude=api --exclude=database \
+            --rsync-path="sudo rsync" \
             -e "ssh -i ~/.ssh/key -o StrictHostKeyChecking=no" \
             dist/ "$SSH_USER@$SSH_HOST:$DEST_PATH/"
           echo "✅ Deploy AWS xong"
