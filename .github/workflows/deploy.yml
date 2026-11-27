@@ -64,7 +64,33 @@ jobs:
             dist/ "$SSH_USER@$SSH_HOST:$DEST_PATH/"
           echo "✅ Deploy AWS xong"
 
-      # ---------- 2. Deploy lên Netlify (frontend dist/) ----------
+      # ---------- 2. Deploy backend PHP (api/ + database/) lên AWS ----------
+      - name: Deploy backend PHP lên AWS
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PATH: ${{ secrets.SSH_PATH }}
+        run: |
+          DEST_PATH="${SSH_PATH:-/var/www/html}"
+          mkdir -p ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" | tr -d '\r' > ~/.ssh/key
+          chmod 600 ~/.ssh/key
+          ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          # KHÔNG đè config.php trên server — nó chứa cấu hình tunnel riêng
+          # (cổng 3307 + tài khoản aws_app) khác bản mặc định trong repo.
+          # KHÔNG đưa .sql và setup_admin.php lên web (lộ schema/hash mật khẩu).
+          rsync -avz --exclude=config.php --exclude=*.sql --exclude=setup_admin.php \
+            --rsync-path="sudo rsync" \
+            -e "ssh -i ~/.ssh/key -o StrictHostKeyChecking=no" \
+            api/ "$SSH_USER@$SSH_HOST:$DEST_PATH/api/"
+          rsync -avz --exclude=config.php --exclude=*.sql --exclude=setup_admin.php \
+            --rsync-path="sudo rsync" \
+            -e "ssh -i ~/.ssh/key -o StrictHostKeyChecking=no" \
+            database/ "$SSH_USER@$SSH_HOST:$DEST_PATH/database/"
+          echo "✅ Deploy backend xong"
+
+      # ---------- 3. Deploy lên Netlify (frontend dist/) ----------
       - name: Deploy lên Netlify
         env:
           NETLIFY_AUTH_TOKEN: ${{ secrets.NETLIFY_AUTH_TOKEN }}
