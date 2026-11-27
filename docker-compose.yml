@@ -1,0 +1,56 @@
+# ============================================================================
+# Docker Compose — MobiFone Digital Solutions
+#
+# Chạy TRỌN BỘ hệ thống (web + database) bằng 1 lệnh:
+#   docker compose up -d --build
+#
+#   Web:  http://localhost:8080          (hoặc http://<IP-may-chu>:8080)
+#   DB :  MySQL 8 trong container, dữ liệu lưu trong volume db_data,
+#         tự import file database/mobifone_enterprise.sql lần chạy đầu.
+#
+# Dọn dẹp (giữ dữ liệu DB):  docker compose down
+# Xóa sạch cả dữ liệu DB:     docker compose down -v
+# ============================================================================
+
+services:
+  # ---------- Database: MariaDB 10.11 (nhẹ hơn MySQL 8, đúng phiên bản DB local) ----------
+  db:
+    image: mariadb:10.11
+    container_name: mobifone-db
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: mbf_root_2026
+      MARIADB_DATABASE: mobifone_enterprise
+      MARIADB_USER: aws_app
+      MARIADB_PASSWORD: Mbf@2026Demo
+    volumes:
+      # Lần chạy ĐẦU tiên tự import schema + 16 sản phẩm mẫu:
+      - ./database/mobifone_enterprise.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+      # Dữ liệu DB sống sót qua các lần restart:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_ready"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+  # ---------- Web: Apache + PHP + code ----------
+  web:
+    build: .
+    container_name: mobifone-web
+    restart: unless-stopped
+    ports:
+      - "8080:80"   # Ra ngoài bằng cổng 8080, không đụng Apache của máy chủ (cổng 80)
+    environment:
+      # config.php đọc các biến này qua getenv() — trỏ vào container DB bên trên
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_NAME: mobifone_enterprise
+      DB_USER: aws_app
+      DB_PASS: Mbf@2026Demo
+    depends_on:
+      db:
+        condition: service_healthy   # đợi MySQL sẵn sàng mới bật web
+
+volumes:
+  db_data:

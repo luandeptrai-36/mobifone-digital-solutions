@@ -1,0 +1,7 @@
+# Netlify redirects — dùng khi deploy bằng drag-and-drop (không qua Git)
+# (Khi deploy qua Git thì netlify.toml ở root tự có hiệu lực, file này trùng lặp nhưng vô hại)
+#
+# Proxy mọi gọi API sang máy chủ AWS — giữ same-origin để cookie HttpOnly hoạt động
+/api/*  http://16.178.128.185/api/:splat  200!
+# SPA: mọi route khác trả về index.html (React Router)
+/*      /index.html  200

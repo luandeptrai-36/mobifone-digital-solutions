@@ -1,0 +1,13 @@
+# Không đưa vào image build context
+node_modules
+dist.zip
+database.zip
+.git
+.github
+*.md
+netlify.toml
+tsconfig.json
+vite.config.ts
+src
+public
+api/__pycache__

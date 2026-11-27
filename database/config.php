@@ -4,11 +4,13 @@
  * Database: mobifone_enterprise
  */
 
-define('DB_HOST', '127.0.0.1');
-define('DB_PORT', '3306');
-define('DB_NAME', 'mobifone_enterprise');
-define('DB_USER', 'root');
-define('DB_PASS', ''); // Mặc định XAMPP/Laragon để trống password cho user root
+// Cấu hình đọc từ biến môi trường nếu có (Docker / docker-compose),
+// không thì dùng mặc định (XAMPP / Laragon / WAMP local).
+define('DB_HOST', getenv('DB_HOST') ?: '127.0.0.1');
+define('DB_PORT', getenv('DB_PORT') ?: '3306');
+define('DB_NAME', getenv('DB_NAME') ?: 'mobifone_enterprise');
+define('DB_USER', getenv('DB_USER') ?: 'root');
+define('DB_PASS', getenv('DB_PASS') ?: ''); // Mặc định XAMPP/Laragon để trống password cho user root
 
 function getDbConnection(): PDO {
     $dsn = sprintf('mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4', DB_HOST, DB_PORT, DB_NAME);

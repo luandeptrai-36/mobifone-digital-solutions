@@ -53,7 +53,9 @@ jobs:
           chmod 600 ~/.ssh/key
           ssh-keyscan -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
           echo "Đang rsync dist/ -> $SSH_USER@$SSH_HOST:$DEST_PATH"
-          rsync -avz --delete dist/ "$SSH_USER@$SSH_HOST:$DEST_PATH/"
+          # --exclude api/ database/: chúng KHÔNG nằm trong dist/ nhưng đang chạy trên
+          # server (backend PHP) — nếu không exclude, --delete sẽ XÓA chúng mất.
+          rsync -avz --delete --exclude=api --exclude=database dist/ "$SSH_USER@$SSH_HOST:$DEST_PATH/"
           echo "✅ Deploy AWS xong"
 
       # ---------- 2. Deploy lên Netlify (frontend dist/) ----------
