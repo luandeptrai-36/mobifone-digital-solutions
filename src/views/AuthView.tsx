@@ -436,8 +436,14 @@ export const AuthView: React.FC<AuthViewProps> = ({
     };
 
     const SCRIPT_ID = 'google-gsi-client';
-    // Gỡ script cũ (nếu có) rồi tải lại với ngôn ngữ hiện tại của trang
+    // Gỡ script cũ + XOÁ object google cũ khỏi window — nếu không, code cũ
+    // (đã tải với ngôn ngữ trước) vẫn tự vẽ lại nút bằng ngôn ngữ cũ ~2s sau.
     document.getElementById(SCRIPT_ID)?.remove();
+    try {
+      delete (window as unknown as { google?: unknown }).google;
+    } catch {
+      // bỏ qua nếu trình duyệt không cho xoá
+    }
     const script = document.createElement('script');
     script.id = SCRIPT_ID;
     script.src = `https://accounts.google.com/gsi/client?hl=${hl}`;
@@ -727,7 +733,13 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       <span className="text-[11px] text-slate-400">{t('hoặc', 'or')}</span>
                       <span className="h-px flex-1 bg-[#0B5CD5]/10" />
                     </div>
-                    <div className="mt-3 flex justify-center google-btn-wrap" ref={googleBtnRef} />
+                    {/* key={language}: đổi ngôn ngữ -> React tạo div MỚI, script Google
+                        cũ (nếu còn tự vẽ lại) chỉ vẽ vào div cũ đã bị tháo ra */}
+                    <div
+                      key={language}
+                      className="mt-3 flex justify-center google-btn-wrap"
+                      ref={googleBtnRef}
+                    />
                     <p className="mt-2 text-center text-[10px] text-slate-400">
                       {t(
                         'Lần đầu đăng nhập bằng Google, hệ thống tự tạo tài khoản khách hàng cho bạn.',
