@@ -405,6 +405,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
   });
 
   // Tải script GSI + vẽ nút "Đăng nhập bằng Google" khi đang ở form đăng nhập
+  // (vẽ lại khi đổi ngôn ngữ VI/EN)
   useEffect(() => {
     if (mode !== 'login' || !GOOGLE_CLIENT_ID) return;
 
@@ -427,7 +428,8 @@ export const AuthView: React.FC<AuthViewProps> = ({
         size: 'large',
         shape: 'pill',
         text: 'signin_with',
-        language: 'vi',
+        // Nút hiển thị theo ngôn ngữ đang chọn của trang (VI/EN)
+        language: language === 'en' ? 'en' : 'vi',
         width: 340,
       });
     };
@@ -445,7 +447,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
     script.defer = true;
     script.onload = renderGoogleButton;
     document.head.appendChild(script);
-  }, [mode]);
+  }, [mode, language]);
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
