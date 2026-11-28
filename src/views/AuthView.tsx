@@ -404,10 +404,12 @@ export const AuthView: React.FC<AuthViewProps> = ({
     };
   });
 
-  // Tải script GSI + vẽ nút "Đăng nhập bằng Google" khi đang ở form đăng nhập
-  // (vẽ lại khi đổi ngôn ngữ VI/EN)
+  // Tải script GSI + vẽ nút "Đăng nhập bằng Google" khi đang ở form đăng nhập.
+  // Google quy định ngôn ngữ nút qua tham số hl= của script — nên khi đổi
+  // ngôn ngữ trang (VI/EN) phải gỡ + tải lại script cho khớp bản dịch.
   useEffect(() => {
     if (mode !== 'login' || !GOOGLE_CLIENT_ID) return;
+    const hl = language === 'en' ? 'en' : 'vi';
 
     const renderGoogleButton = () => {
       const gsi = getGoogleAccountsId();
@@ -420,7 +422,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
           }
         },
       });
-      // Xóa nút cũ (nếu có) trước khi vẽ lại khi quay lại tab đăng nhập
+      // Xóa nút cũ (nếu có) trước khi vẽ lại
       googleBtnRef.current.innerHTML = '';
       gsi.renderButton(googleBtnRef.current, {
         type: 'standard',
@@ -428,21 +430,17 @@ export const AuthView: React.FC<AuthViewProps> = ({
         size: 'large',
         shape: 'pill',
         text: 'signin_with',
-        // Nút hiển thị theo ngôn ngữ đang chọn của trang (VI/EN)
-        language: language === 'en' ? 'en' : 'vi',
+        language: hl,
         width: 340,
       });
     };
 
     const SCRIPT_ID = 'google-gsi-client';
-    const existing = document.getElementById(SCRIPT_ID);
-    if (existing) {
-      renderGoogleButton();
-      return;
-    }
+    // Gỡ script cũ (nếu có) rồi tải lại với ngôn ngữ hiện tại của trang
+    document.getElementById(SCRIPT_ID)?.remove();
     const script = document.createElement('script');
     script.id = SCRIPT_ID;
-    script.src = 'https://accounts.google.com/gsi/client';
+    script.src = `https://accounts.google.com/gsi/client?hl=${hl}`;
     script.async = true;
     script.defer = true;
     script.onload = renderGoogleButton;
