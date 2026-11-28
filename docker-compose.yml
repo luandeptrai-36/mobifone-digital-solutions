@@ -29,7 +29,8 @@ services:
       # Dữ liệu DB sống sót qua các lần restart:
       - db_data:/var/lib/mysql
     healthcheck:
-      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_ready"]
+      # image MariaDB mới: --innodb_ready/--su-mysql đã đổi cách dùng -> --connect là đủ
+      test: ["CMD", "healthcheck.sh", "--connect"]
       interval: 5s
       timeout: 5s
       retries: 12
