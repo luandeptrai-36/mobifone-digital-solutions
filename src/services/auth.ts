@@ -61,7 +61,7 @@ const AUTH_ENDPOINT = '/api/auth.php';
  * PHẢI trùng với Client ID trong api/auth.php (backend xác minh ID token với Google).
  * Để trống ('') => nút "Đăng nhập bằng Google" tự ẩn.
  */
-export const GOOGLE_CLIENT_ID = '';
+export const GOOGLE_CLIENT_ID = '208632836775-r5od7u2n9jvnmgkb31gbd4s3l9tv0vnv.apps.googleusercontent.com';
 
 interface AuthApiResponse {
   ok: boolean;

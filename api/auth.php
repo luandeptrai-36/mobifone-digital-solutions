@@ -30,7 +30,7 @@ require_once __DIR__ . '/../database/config.php';
 // Google Cloud Console -> APIs & Services -> Credentials (Web application).
 // File src/services/auth.ts (frontend) PHẢI dùng đúng ID này để nút Google hiển thị.
 // Để trống ('') => tính năng tắt, backend từ chối action google_login.
-const GOOGLE_CLIENT_ID = '';
+const GOOGLE_CLIENT_ID = '208632836775-r5od7u2n9jvnmgkb31gbd4s3l9tv0vnv.apps.googleusercontent.com';
 
 // ---------------------------------------------------------------------------
 // Session: cookie HttpOnly (JS không đọc được), SameSite=Lax, Secure khi HTTPS
