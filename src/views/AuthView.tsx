@@ -727,7 +727,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       <span className="text-[11px] text-slate-400">{t('hoặc', 'or')}</span>
                       <span className="h-px flex-1 bg-[#0B5CD5]/10" />
                     </div>
-                    <div className="mt-3 flex justify-center" ref={googleBtnRef} />
+                    <div className="mt-3 flex justify-center google-btn-wrap" ref={googleBtnRef} />
                     <p className="mt-2 text-center text-[10px] text-slate-400">
                       {t(
                         'Lần đầu đăng nhập bằng Google, hệ thống tự tạo tài khoản khách hàng cho bạn.',
