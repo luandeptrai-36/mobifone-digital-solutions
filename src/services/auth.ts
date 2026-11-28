@@ -73,6 +73,7 @@ interface AuthApiResponse {
     phone?: string;
     taxId?: string;
   };
+  message?: string;
   error?: string;
 }
 
@@ -183,6 +184,43 @@ export const authService = {
     throw new Error(
       body?.error || 'Đăng nhập bằng Google không thành công. Vui lòng thử lại.'
     );
+  },
+
+  /**
+   * Quên mật khẩu — bước 1: yêu cầu gửi mã OTP về email (api/auth.php:
+   * action `forgot_password`). Server luôn trả thông báo chung, không tiết
+   * lộ email nào có tài khoản.
+   */
+  async requestPasswordReset(email: string): Promise<string> {
+    const { status, body } = await authRequest('forgot_password', {
+      email: normalizeEmail(email),
+    });
+    if (status === 200 && body?.ok) {
+      return body.message || 'Nếu email đã được đăng ký, mã OTP đã được gửi.';
+    }
+    if (status === 0) {
+      throw new Error(SERVER_UNREACHABLE);
+    }
+    throw new Error(body?.error || 'Không gửi được mã OTP. Vui lòng thử lại.');
+  },
+
+  /**
+   * Quên mật khẩu — bước 2: xác nhận OTP + đặt mật khẩu mới
+   * (action `reset_password`; OTP chỉ dùng được 1 lần, hiệu lực 10 phút).
+   */
+  async resetPassword(email: string, otp: string, newPassword: string): Promise<string> {
+    const { status, body } = await authRequest('reset_password', {
+      email: normalizeEmail(email),
+      otp,
+      newPassword,
+    });
+    if (status === 200 && body?.ok) {
+      return body.message || 'Đặt lại mật khẩu thành công.';
+    }
+    if (status === 0) {
+      throw new Error(SERVER_UNREACHABLE);
+    }
+    throw new Error(body?.error || 'Đặt lại mật khẩu không thành công.');
   },
 
   /**

@@ -13,6 +13,8 @@
  *   { "action": "register", "email": "...", "password": "...", "name": "...",
  *     "companyName": "...", "phone": "...", "taxId": "..." }
  *   { "action": "google_login", "credential": "<Google ID token từ nút Đăng nhập bằng Google>" }
+ *   { "action": "forgot_password", "email": "..." }          // gửi OTP về mail
+ *   { "action": "reset_password", "email": "...", "otp": "123456", "newPassword": "..." }
  *   { "action": "me" }
  *   { "action": "logout" }
  *
@@ -31,6 +33,13 @@ require_once __DIR__ . '/../database/config.php';
 // File src/services/auth.ts (frontend) PHẢI dùng đúng ID này để nút Google hiển thị.
 // Để trống ('') => tính năng tắt, backend từ chối action google_login.
 const GOOGLE_CLIENT_ID = '208632836775-r5od7u2n9jvnmgkb31gbd4s3l9tv0vnv.apps.googleusercontent.com';
+
+// Fallback SMTP: config.php trên SERVER là bản riêng (được CI/CD bảo vệ,
+// không đè) nên có thể chưa có các hằng SMTP_* -> tự định nghĩa để không lỗi.
+if (!defined('SMTP_HOST')) define('SMTP_HOST', 'smtp.gmail.com');
+if (!defined('SMTP_PORT')) define('SMTP_PORT', '587');
+if (!defined('SMTP_USER')) define('SMTP_USER', '');
+if (!defined('SMTP_PASS')) define('SMTP_PASS', '');
 
 // ---------------------------------------------------------------------------
 // Session: cookie HttpOnly (JS không đọc được), SameSite=Lax, Secure khi HTTPS
@@ -177,6 +186,130 @@ function verifyGoogleIdToken(string $idToken): ?array
         return null;
     }
     return $payload;
+}
+
+// ---------------------------------------------------------------------------
+// Gửi mail OTP qua SMTP Gmail (App Password) — không cần thư viện ngoài
+// ---------------------------------------------------------------------------
+function smtpSend(string $toEmail, string $subject, string $body): bool
+{
+    $user = SMTP_USER;
+    $pass = SMTP_PASS;
+    if ($user === '' || $pass === '') {
+        error_log('[auth.php] SMTP chua cau hinh (SMTP_USER/SMTP_PASS trong)');
+        return false;
+    }
+
+    $socket = @stream_socket_client('tcp://' . SMTP_HOST . ':' . SMTP_PORT, $errno, $errstr, 15);
+    if ($socket === false) {
+        error_log("[auth.php] SMTP connect that bai: $errno $errstr");
+        return false;
+    }
+    stream_set_timeout($socket, 15);
+
+    $read = function () use ($socket): string {
+        $data = '';
+        while (($line = fgets($socket, 512)) !== false) {
+            $data .= $line;
+            // Dòng phản hồi SMTP kết thúc bằng mã + dấu cách (không phải '-')
+            if (strlen($line) < 4 || $line[3] === ' ') {
+                break;
+            }
+        }
+        return $data;
+    };
+    $cmd = function (string $c) use ($socket, $read): string {
+        fwrite($socket, $c . "\r\n");
+        return $read();
+    };
+    $ok = function (string $resp, string $code): bool {
+        return strncmp($resp, $code, 3) === 0;
+    };
+
+    try {
+        $read();                       // banner 220
+        $cmd('EHLO mobifone-ds.local'); // 250 ...
+        if (!$ok($cmd('STARTTLS'), '220')) {
+            return false;
+        }
+        if (!stream_socket_enable_crypto($socket, true, STREAM_CRYPTO_METHOD_TLS_CLIENT)) {
+            error_log('[auth.php] STARTTLS that bai');
+            return false;
+        }
+        $cmd('EHLO mobifone-ds.local'); // 250 ... (đã mã hoá)
+        $cmd('AUTH LOGIN');             // 334
+        $cmd(base64_encode($user));     // 334
+        if (!$ok($cmd(base64_encode($pass)), '235')) {
+            error_log('[auth.php] SMTP sai tai khoan / App Password');
+            return false;
+        }
+        if (!$ok($cmd('MAIL FROM:<' . $user . '>'), '250')) {
+            return false;
+        }
+        if (!$ok($cmd('RCPT TO:<' . $toEmail . '>'), '250')) {
+            return false;
+        }
+        if (!$ok($cmd('DATA'), '354')) {
+            return false;
+        }
+
+        $headers = 'From: MobiFone Digital Solutions <' . $user . ">\r\n"
+            . 'To: <' . $toEmail . ">\r\n"
+            . 'Subject: =?UTF-8?B?' . base64_encode($subject) . "?=\r\n"
+            . 'MIME-Version: 1.0' . "\r\n"
+            . 'Content-Type: text/plain; charset=UTF-8' . "\r\n"
+            . 'Content-Transfer-Encoding: 8bit' . "\r\n"
+            . 'Date: ' . date('r') . "\r\n"
+            . "\r\n";
+        $cmd($headers . $body . "\r\n.");
+        $cmd('QUIT');
+        return true;
+    } finally {
+        fclose($socket);
+    }
+}
+
+/** Tạo + gửi OTP đặt lại mật khẩu tới email (lưu hash, hiệu lực 10 phút). */
+function issueAndSendOtp(PDO $pdo, string $email): bool
+{
+    // Giới hạn: tối đa 3 lần gửi OTP / email / giờ
+    $stmt = $pdo->prepare(
+        'SELECT COUNT(*) AS c FROM password_resets WHERE email = ? AND created_at > (NOW() - INTERVAL 1 HOUR)'
+    );
+    $stmt->execute([$email]);
+    if ((int) ($stmt->fetch()['c'] ?? 0) >= 3) {
+        return false; // im lặng — không tiết lộ ra ngoài
+    }
+
+    $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+
+    // Mỗi email chỉ giữ 1 mã đang hiệu lực
+    $pdo->prepare('DELETE FROM password_resets WHERE email = ?')->execute([$email]);
+    $pdo->prepare(
+        'INSERT INTO password_resets (email, otp_hash, expires_at, attempts)
+         VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 10 MINUTE), 0)'
+    )->execute([$email, password_hash($otp, PASSWORD_DEFAULT)]);
+
+    $body = "Xin chào,\n\n"
+        . "Bạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu cho tài khoản MobiFone Digital Solutions.\n\n"
+        . "Mã OTP của bạn là: " . $otp . "\n\n"
+        . "Mã có hiệu lực 10 phút. Nếu không phải bạn yêu cầu, hãy bỏ qua email này.\n\n"
+        . "Trân trọng,\nMobiFone Digital Solutions";
+    return smtpSend($email, 'Mã OTP đặt lại mật khẩu — MobiFone Digital Solutions', $body);
+}
+
+/** Kiểm tra mật khẩu mới đủ mạnh (dùng chung cho reset_password). */
+function assertStrongPassword(string $password): void
+{
+    if (strlen($password) < 8) {
+        jsonResponse(['ok' => false, 'error' => 'Mật khẩu phải có tối thiểu 8 ký tự.'], 400);
+    }
+    if (strlen($password) > 72) {
+        jsonResponse(['ok' => false, 'error' => 'Mật khẩu quá dài (tối đa 72 ký tự).'], 400);
+    }
+    if (!preg_match('/[A-Z]/', $password) || !preg_match('/[a-z]/', $password) || !preg_match('/[0-9]/', $password)) {
+        jsonResponse(['ok' => false, 'error' => 'Mật khẩu phải bao gồm chữ hoa, chữ thường và số.'], 400);
+    }
 }
 
 /** Đăng session cho người dùng (chống session fixation). */
@@ -417,6 +550,84 @@ try {
             clearLoginFailures();
             establishSession($row);
             jsonResponse(['ok' => true, 'user' => userRowToAuthUser($row), 'newAccount' => $isNewAccount]);
+
+        // -----------------------------------------------------------------
+        case 'forgot_password':   // Gửi OTP đặt lại mật khẩu về email
+        // -----------------------------------------------------------------
+            $email = normalizeEmail((string) ($body['email'] ?? ''));
+            if (!isValidEmailFormat($email)) {
+                jsonResponse(['ok' => false, 'error' => 'Địa chỉ email không hợp lệ.'], 400);
+            }
+
+            $pdo = getDbConnection();
+            $row = fetchUserByEmail($pdo, $email);
+
+            // Luôn trả thông báo chung — không tiết lộ email nào có tài khoản
+            // (tránh kẻ xấu dò danh sách thành viên)
+            if ($row !== null && (int) $row['is_active'] === 1) {
+                issueAndSendOtp($pdo, $email); // nếu SMTP chưa cấu hình -> chỉ log server
+            }
+
+            jsonResponse([
+                'ok'      => true,
+                'message' => 'Nếu email đã được đăng ký, mã OTP đã được gửi tới hộp thư của bạn (kiểm tra cả mục Spam).',
+            ]);
+
+        // -----------------------------------------------------------------
+        case 'reset_password':    // Xác nhận OTP + đặt mật khẩu mới
+        // -----------------------------------------------------------------
+            $email       = normalizeEmail((string) ($body['email'] ?? ''));
+            $otp         = trim((string) ($body['otp'] ?? ''));
+            $newPassword = (string) ($body['newPassword'] ?? '');
+
+            if (!isValidEmailFormat($email)) {
+                jsonResponse(['ok' => false, 'error' => 'Địa chỉ email không hợp lệ.'], 400);
+            }
+            if (!preg_match('/^[0-9]{6}$/', $otp)) {
+                jsonResponse(['ok' => false, 'error' => 'Mã OTP gồm 6 chữ số.'], 400);
+            }
+            assertStrongPassword($newPassword);
+
+            $pdo = getDbConnection();
+
+            $stmt = $pdo->prepare('SELECT * FROM password_resets WHERE email = ? ORDER BY id DESC LIMIT 1');
+            $stmt->execute([$email]);
+            $reset = $stmt->fetch();
+
+            $bail = function (string $msg, int $status, bool $cleanup = false) use ($pdo, $email, $stmt): void {
+                if ($cleanup) {
+                    $pdo->prepare('DELETE FROM password_resets WHERE email = ?')->execute([$email]);
+                }
+                jsonResponse(['ok' => false, 'error' => $msg], $status);
+            };
+
+            if ($reset === false) {
+                $bail('Không tìm thấy yêu cầu đặt lại mật khẩu. Vui lòng gửi lại mã OTP.', 400);
+            }
+            if (strtotime((string) $reset['expires_at']) < time()) {
+                $bail('Mã OTP đã hết hạn (10 phút). Vui lòng gửi lại mã mới.', 400, true);
+            }
+            if ((int) $reset['attempts'] >= 5) {
+                $bail('Bạn đã nhập sai OTP quá nhiều lần. Vui lòng gửi lại mã mới.', 429, true);
+            }
+            if (!password_verify($otp, (string) $reset['otp_hash'])) {
+                $pdo->prepare('UPDATE password_resets SET attempts = attempts + 1 WHERE id = ?')
+                    ->execute([(int) $reset['id']]);
+                $bail('Mã OTP không đúng. Vui lòng kiểm tra lại.', 400);
+            }
+
+            $user = fetchUserByEmail($pdo, $email);
+            if ($user === null || (int) $user['is_active'] !== 1) {
+                $bail('Tài khoản không tồn tại hoặc đã bị vô hiệu hóa.', 403, true);
+            }
+
+            // Đổi mật khẩu + dọn OTP (mỗi OTP chỉ dùng 1 lần)
+            $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
+                ->execute([password_hash($newPassword, PASSWORD_DEFAULT), (int) $user['id']]);
+            $pdo->prepare('DELETE FROM password_resets WHERE email = ?')->execute([$email]);
+
+            clearLoginFailures();
+            jsonResponse(['ok' => true, 'message' => 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.']);
 
         // -----------------------------------------------------------------
         default:

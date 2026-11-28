@@ -167,9 +167,11 @@ function AppShell() {
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  // Scroll to top when view or selected product changes
+  // Chuyển view/mục -> về đầu trang NGAY LẬP TỨC.
+  // Không dùng behavior:'smooth' vì khi trang mới render lại giữa lúc đang
+  // cuộn mượt, animation dễ bị huỷ -> kẹt giữa trang (bug cũ).
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    window.scrollTo(0, 0);
   }, [currentView, adminSection, selectedProductForDetail]);
 
   const handleNavigateCategory = (cat: ProductCategory) => {

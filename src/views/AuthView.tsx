@@ -2,7 +2,7 @@ import React, { useState, useEffect, useRef } from 'react';
 import { ScrollReveal } from '../components/ScrollReveal';
 import { ViewMode, UserSession } from '../types';
 import { useAuth } from '../context/AuthContext';
-import { normalizeEmail, isValidEmailFormat, GOOGLE_CLIENT_ID, AuthUser } from '../services/auth';
+import { normalizeEmail, isValidEmailFormat, GOOGLE_CLIENT_ID, AuthUser, authService } from '../services/auth';
 import { useLanguage } from '../context/LanguageContext';
 import {
   Building,
@@ -151,7 +151,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const { language, t } = useLanguage();
   const { user, isAdmin, login, loginWithGoogle, register, logout, authNotice, clearAuthNotice } = useAuth();
 
-  const [mode, setMode] = useState<'login' | 'signup'>(initialMode);
+  const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>(initialMode);
 
   // Login form state
   const [loginEmail, setLoginEmail] = useState('');
@@ -170,6 +170,15 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [showRegisterPassword, setShowRegisterPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<RegisterFieldErrors>({});
+
+  // Quên mật khẩu (OTP qua email) state
+  const [forgotEmail, setForgotEmail] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpCode, setOtpCode] = useState('');
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmNewPassword, setConfirmNewPassword] = useState('');
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [noticeMsg, setNoticeMsg] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -204,6 +213,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
 
   const handleSwitchMode = (targetMode: 'login' | 'signup') => {
     setErrorMsg('');
+    setNoticeMsg('');
     setFieldErrors({});
     clearAuthNotice();
     if (targetMode === 'signup') {
@@ -367,6 +377,97 @@ export const AuthView: React.FC<AuthViewProps> = ({
       if (nextAttempts >= MAX_FAILED_ATTEMPTS) {
         setLockoutSeconds(LOCKOUT_DURATION_SECONDS);
       }
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  // ----- Quên mật khẩu: OTP xác nhận qua email -----
+  const startForgotPassword = () => {
+    setErrorMsg('');
+    setNoticeMsg('');
+    clearAuthNotice();
+    setForgotEmail(loginEmail); // tiền điền email đang nhập dở
+    setOtpSent(false);
+    setOtpCode('');
+    setNewPassword('');
+    setConfirmNewPassword('');
+    setMode('forgot');
+  };
+
+  const handleForgotSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    setErrorMsg('');
+    setNoticeMsg('');
+    clearAuthNotice();
+
+    const email = normalizeEmail(forgotEmail);
+    if (!isValidEmailFormat(email)) {
+      setErrorMsg(t('Email không đúng định dạng.', 'Invalid email format.'));
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const msg = await authService.requestPasswordReset(email);
+      setNoticeMsg(msg);
+      setOtpSent(true);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : t('Không gửi được mã OTP.', 'Could not send the OTP.')
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleResetSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting) return;
+
+    setErrorMsg('');
+    setNoticeMsg('');
+    clearAuthNotice();
+
+    const email = normalizeEmail(forgotEmail);
+    const otp = otpCode.trim();
+
+    if (!/^[0-9]{6}$/.test(otp)) {
+      setErrorMsg(t('Mã OTP gồm 6 chữ số.', 'The OTP must be 6 digits.'));
+      return;
+    }
+    if (!isStrongEnoughPassword(newPassword)) {
+      setErrorMsg(
+        t(
+          'Mật khẩu phải có tối thiểu 8 ký tự, bao gồm chữ hoa, chữ thường và số.',
+          'Password must be at least 8 characters, including uppercase, lowercase, and numbers.'
+        )
+      );
+      return;
+    }
+    if (newPassword !== confirmNewPassword) {
+      setErrorMsg(t('Hai mật khẩu không khớp.', 'Passwords do not match.'));
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      const msg = await authService.resetPassword(email, otp, newPassword);
+      // Thành công -> về form đăng nhập với email đã điền sẵn
+      setMode('login');
+      setLoginEmail(email);
+      setLoginPassword('');
+      setOtpSent(false);
+      setOtpCode('');
+      setNewPassword('');
+      setConfirmNewPassword('');
+      setNoticeMsg(msg);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : t('Đặt lại mật khẩu không thành công.', 'Password reset failed.')
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -586,12 +687,21 @@ export const AuthView: React.FC<AuthViewProps> = ({
                 MobiFone Digital Solutions
               </span>
               <h1 className="text-2xl font-bold text-[#0A1F44] mt-1">
-                {mode === 'login' ? 'Đăng nhập' : 'Đăng ký tài khoản'}
+                {mode === 'login'
+                  ? 'Đăng nhập'
+                  : mode === 'forgot'
+                    ? t('Quên mật khẩu', 'Forgot Password')
+                    : 'Đăng ký tài khoản'}
               </h1>
               <p className="text-xs text-[#334155] mt-1">
                 {mode === 'login'
                   ? 'Nhập thông tin tài khoản của bạn để tiếp tục.'
-                  : 'Tạo tài khoản khách hàng để đăng ký tư vấn và dùng thử giải pháp.'}
+                  : mode === 'forgot'
+                    ? t(
+                        'Nhập email đã đăng ký để nhận mã OTP đặt lại mật khẩu.',
+                        'Enter your registered email to receive a password reset OTP.'
+                      )
+                    : 'Tạo tài khoản khách hàng để đăng ký tư vấn và dùng thử giải pháp.'}
               </p>
             </div>
 
@@ -619,6 +729,17 @@ export const AuthView: React.FC<AuthViewProps> = ({
               </div>
             )}
 
+            {/* Success / Info Notice (gửi OTP, đặt lại mật khẩu thành công...) */}
+            {noticeMsg && (
+              <div
+                role="status"
+                className="mb-4 p-3.5 rounded-xl bg-emerald-50/90 border border-emerald-200 text-xs text-emerald-800 font-semibold flex items-center gap-2"
+              >
+                <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{noticeMsg}</span>
+              </div>
+            )}
+
             {/* 5-Attempt Lockout Countdown Notice */}
             {isLockedOut && (
               <div
@@ -642,7 +763,187 @@ export const AuthView: React.FC<AuthViewProps> = ({
               </div>
             )}
 
-            {mode === 'login' ? (
+            {mode === 'forgot' ? (
+              <form
+                key="forgot-form"
+                onSubmit={otpSent ? handleResetSubmit : handleForgotSubmit}
+                className="flex flex-col gap-4"
+              >
+                {!otpSent ? (
+                  <>
+                    <div>
+                      <label
+                        htmlFor="forgot-email"
+                        className="block text-xs font-semibold text-[#0A1F44] mb-1.5"
+                      >
+                        {t('Email đã đăng ký', 'Registered email')}
+                      </label>
+                      <div className="relative">
+                        <Mail className="w-4 h-4 text-[#334155] absolute left-3.5 top-3" />
+                        <input
+                          id="forgot-email"
+                          name="forgotEmail"
+                          type="email"
+                          required
+                          disabled={isSubmitting}
+                          value={forgotEmail}
+                          onChange={(e) => setForgotEmail(e.target.value)}
+                          placeholder="ten@gmail.com"
+                          autoComplete="username"
+                          className="w-full pl-10 pr-3.5 py-2.5 bg-white/80 border border-[#0B5CD5]/20 rounded-xl text-xs text-[#0A1F44] placeholder:text-slate-400 focus:outline-none focus:border-[#0B5CD5] focus:bg-white transition-all disabled:opacity-60"
+                        />
+                      </div>
+                    </div>
+
+                    <p className="text-[11px] leading-relaxed text-[#334155]">
+                      {t(
+                        'Nhập email đã đăng ký. Hệ thống sẽ gửi mã OTP 6 chữ số (hiệu lực 10 phút) để đặt lại mật khẩu.',
+                        'Enter your registered email. We will send a 6-digit OTP (valid for 10 minutes) to reset your password.'
+                      )}
+                    </p>
+
+                    <div className="pt-2">
+                      <button
+                        type="submit"
+                        disabled={isSubmitting}
+                        className="w-full py-3 bg-[#0B5CD5] hover:bg-[#094BB3] disabled:bg-slate-400 disabled:shadow-none text-white rounded-full text-xs font-semibold shadow-[0_6px_20px_-2px_rgba(11,92,213,0.35)] transition-all flex items-center justify-center gap-2"
+                      >
+                        {isSubmitting ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>{t('Đang gửi...', 'Sending...')}</span>
+                          </>
+                        ) : (
+                          <span>{t('Gửi mã OTP', 'Send OTP')}</span>
+                        )}
+                      </button>
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <p className="text-[11px] leading-relaxed text-[#334155]">
+                      {t(
+                        `Mã OTP đã được gửi tới ${forgotEmail}. Kiểm tra hộp thư (kể cả mục Spam) và nhập mã kèm mật khẩu mới.`,
+                        `An OTP has been sent to ${forgotEmail}. Check your inbox (and Spam) and enter the code with your new password.`
+                      )}
+                    </p>
+
+                    <div>
+                      <label
+                        htmlFor="forgot-otp"
+                        className="block text-xs font-semibold text-[#0A1F44] mb-1.5"
+                      >
+                        {t('Mã OTP (6 chữ số)', 'OTP code (6 digits)')}
+                      </label>
+                      <div className="relative">
+                        <ShieldCheck className="w-4 h-4 text-[#334155] absolute left-3.5 top-3" />
+                        <input
+                          id="forgot-otp"
+                          name="forgotOtp"
+                          type="text"
+                          inputMode="numeric"
+                          pattern="[0-9]*"
+                          maxLength={6}
+                          required
+                          disabled={isSubmitting}
+                          value={otpCode}
+                          onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, ''))}
+                          placeholder="••••••"
+                          autoComplete="one-time-code"
+                          className="w-full pl-10 pr-3.5 py-2.5 bg-white/80 border border-[#0B5CD5]/20 rounded-xl text-sm font-mono tracking-[0.5em] text-[#0A1F44] placeholder:text-slate-400 focus:outline-none focus:border-[#0B5CD5] focus:bg-white transition-all disabled:opacity-60"
+                        />
+                      </div>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="forgot-new-password"
+                        className="block text-xs font-semibold text-[#0A1F44] mb-1.5"
+                      >
+                        {t('Mật khẩu mới', 'New password')}
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-[#334155] absolute left-3.5 top-3" />
+                        <input
+                          id="forgot-new-password"
+                          name="forgotNewPassword"
+                          type={showNewPassword ? 'text' : 'password'}
+                          required
+                          disabled={isSubmitting}
+                          value={newPassword}
+                          onChange={(e) => setNewPassword(e.target.value)}
+                          placeholder="••••••••"
+                          autoComplete="new-password"
+                          className="w-full pl-10 pr-10 py-2.5 bg-white/80 border border-[#0B5CD5]/20 rounded-xl text-xs text-[#0A1F44] placeholder:text-slate-400 focus:outline-none focus:border-[#0B5CD5] focus:bg-white transition-all disabled:opacity-60"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => setShowNewPassword((prev) => !prev)}
+                          aria-label={showNewPassword ? t('Ẩn mật khẩu', 'Hide password') : t('Hiện mật khẩu', 'Show password')}
+                          className="absolute right-3 top-2.5 text-[#334155] hover:text-[#0B5CD5] p-0.5 transition-colors cursor-pointer"
+                        >
+                          {showNewPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                        </button>
+                      </div>
+                      <p className="mt-1 text-[11px] text-slate-400">
+                        {t('Tối thiểu 8 ký tự, gồm chữ hoa, chữ thường và số.', 'At least 8 characters, with uppercase, lowercase and numbers.')}
+                      </p>
+                    </div>
+
+                    <div>
+                      <label
+                        htmlFor="forgot-confirm-password"
+                        className="block text-xs font-semibold text-[#0A1F44] mb-1.5"
+                      >
+                        {t('Nhập lại mật khẩu mới', 'Confirm new password')}
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-4 h-4 text-[#334155] absolute left-3.5 top-3" />
+                        <input
+                          id="forgot-confirm-password"
+                          name="forgotConfirmPassword"
+                          type={showNewPassword ? 'text' : 'password'}
+                          required
+                          disabled={isSubmitting}
+                          value={confirmNewPassword}
+                          onChange={(e) => setConfirmNewPassword(e.target.value)}
+                          placeholder="••••••••"
+                          autoComplete="new-password"
+                          className="w-full pl-10 pr-3.5 py-2.5 bg-white/80 border border-[#0B5CD5]/20 rounded-xl text-xs text-[#0A1F44] placeholder:text-slate-400 focus:outline-none focus:border-[#0B5CD5] focus:bg-white transition-all disabled:opacity-60"
+                        />
+                      </div>
+                    </div>
+
+                    <div className="pt-2">
+                      <button
+                        type="submit"
+                        disabled={isSubmitting}
+                        className="w-full py-3 bg-[#0B5CD5] hover:bg-[#094BB3] disabled:bg-slate-400 disabled:shadow-none text-white rounded-full text-xs font-semibold shadow-[0_6px_20px_-2px_rgba(11,92,213,0.35)] transition-all flex items-center justify-center gap-2"
+                      >
+                        {isSubmitting ? (
+                          <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>{t('Đang xử lý...', 'Processing...')}</span>
+                          </>
+                        ) : (
+                          <span>{t('Xác nhận & đặt lại mật khẩu', 'Confirm & reset password')}</span>
+                        )}
+                      </button>
+                    </div>
+                  </>
+                )}
+
+                <div className="pt-3 border-t border-[#0B5CD5]/10 text-center text-xs text-[#334155]">
+                  <button
+                    type="button"
+                    onClick={() => handleSwitchMode('login')}
+                    className="text-[#0B5CD5] font-semibold hover:underline"
+                  >
+                    ← {t('Quay lại đăng nhập', 'Back to sign in')}
+                  </button>
+                </div>
+              </form>
+            ) : mode === 'login' ? (
               <form key="login-form" onSubmit={handleLoginSubmit} className="flex flex-col gap-4">
                 <div>
                   <label
@@ -704,6 +1005,16 @@ export const AuthView: React.FC<AuthViewProps> = ({
                       )}
                     </button>
                   </div>
+                </div>
+
+                <div className="flex justify-end -mt-1">
+                  <button
+                    type="button"
+                    onClick={startForgotPassword}
+                    className="text-[11px] font-semibold text-[#0B5CD5] hover:underline cursor-pointer"
+                  >
+                    {t('Quên mật khẩu?', 'Forgot password?')}
+                  </button>
                 </div>
 
                 <div className="pt-2">

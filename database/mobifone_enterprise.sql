@@ -81,6 +81,20 @@ CREATE TABLE `users` (
 --   php setup_admin.php admin@example.com 'mật khẩu của bạn'
 
 -- ----------------------------------------------------------------------------
+-- 2b. Bảng `password_resets` - OTP đặt lại mật khẩu ("Quên mật khẩu?")
+-- ----------------------------------------------------------------------------
+CREATE TABLE `password_resets` (
+  `id` int(11) NOT NULL AUTO_INCREMENT,
+  `email` varchar(150) NOT NULL,
+  `otp_hash` varchar(255) NOT NULL COMMENT 'Hash bcrypt của mã OTP 6 chữ số — không lưu mã gốc',
+  `expires_at` datetime NOT NULL COMMENT 'Thời điểm hết hạn (10 phút sau khi cấp)',
+  `attempts` tinyint(4) NOT NULL DEFAULT 0 COMMENT 'Số lần nhập sai (tối đa 5)',
+  `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  PRIMARY KEY (`id`),
+  KEY `idx_password_resets_email` (`email`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ----------------------------------------------------------------------------
 -- 3. Bảng `products` - Danh mục Sản phẩm & Giải pháp Số MobiFone
 -- ----------------------------------------------------------------------------
 CREATE TABLE `products` (
