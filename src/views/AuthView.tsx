@@ -60,7 +60,7 @@ interface GoogleAccountsId {
       size?: string;
       shape?: string;
       text?: string;
-      language?: string;
+      locale?: string;
       width?: number;
     }
   ) => void;
@@ -430,7 +430,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
         size: 'large',
         shape: 'pill',
         text: 'signin_with',
-        language: hl,
+        // Google GIS dùng tham số `locale` (không phải `language`) để cố định
+        // ngôn ngữ chữ trên nút — nếu bỏ qua, nút chạy theo ngôn ngữ trình duyệt.
+        locale: hl,
         width: 340,
       });
     };
