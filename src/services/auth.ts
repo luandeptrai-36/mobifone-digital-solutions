@@ -75,6 +75,9 @@ interface AuthApiResponse {
   };
   message?: string;
   error?: string;
+  /** google_login bước 1: server yêu cầu nhập OTP gửi về email */
+  requireOtp?: boolean;
+  email?: string;
 }
 
 interface AuthApiResult {
@@ -117,6 +120,14 @@ async function authRequest(
 
 /** In-memory cache of the server-side session user. */
 let sessionUser: AuthUser | null = null;
+
+/**
+ * Kết quả bước 1 đăng nhập Google: server gửi OTP về email (chưa tạo session)
+ * hoặc (dự phòng) trả luôn user nếu bước OTP bị tắt ở backend.
+ */
+export type GoogleLoginStep1 =
+  | { requiresOtp: true; email: string }
+  | { requiresOtp: false; user: AuthUser };
 
 function toAuthUser(serverUser: NonNullable<AuthApiResponse['user']>): AuthUser {
   return {
@@ -167,16 +178,22 @@ export const authService = {
   },
 
   /**
-   * Logs in with a Google ID token (from the "Sign in with Google" button).
-   * The ID token is verified SERVER-SIDE against Google (api/auth.php:
-   * action `google_login`) before a session cookie is created; new Google
-   * users are auto-registered as customers in the `users` table.
+   * Logs in with a Google ID token (from the "Sign in with Google" button) —
+   * step 1 of 2. The ID token is verified SERVER-SIDE against Google
+   * (api/auth.php: action `google_login`); new Google users are auto-registered
+   * as customers. The server then emails an OTP: session is NOT yet created
+   * — call `verifyGoogleOtp` to finish.
    */
-  async loginWithGoogle(credential: string): Promise<AuthUser> {
+  async loginWithGoogle(credential: string): Promise<GoogleLoginStep1> {
     const { status, body } = await authRequest('google_login', { credential });
-    if (status === 200 && body?.ok && body.user) {
-      sessionUser = toAuthUser(body.user);
-      return { ...sessionUser };
+    if (status === 200 && body?.ok) {
+      if (body.requireOtp) {
+        return { requiresOtp: true, email: body.email || '' };
+      }
+      if (body.user) {
+        sessionUser = toAuthUser(body.user);
+        return { requiresOtp: false, user: { ...sessionUser } };
+      }
     }
     if (status === 0) {
       throw new Error(SERVER_UNREACHABLE);
@@ -184,6 +201,25 @@ export const authService = {
     throw new Error(
       body?.error || 'Đăng nhập bằng Google không thành công. Vui lòng thử lại.'
     );
+  },
+
+  /**
+   * Google login — step 2 of 2: confirm the OTP that was emailed.
+   * On success the server creates the session cookie and returns the user.
+   */
+  async verifyGoogleOtp(email: string, otp: string): Promise<AuthUser> {
+    const { status, body } = await authRequest('google_verify_otp', {
+      email: normalizeEmail(email),
+      otp,
+    });
+    if (status === 200 && body?.ok && body.user) {
+      sessionUser = toAuthUser(body.user);
+      return { ...sessionUser };
+    }
+    if (status === 0) {
+      throw new Error(SERVER_UNREACHABLE);
+    }
+    throw new Error(body?.error || 'Mã OTP không đúng. Vui lòng thử lại.');
   },
 
   /**

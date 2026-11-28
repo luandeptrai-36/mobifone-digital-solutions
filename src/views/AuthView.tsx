@@ -149,7 +149,7 @@ export const AuthView: React.FC<AuthViewProps> = ({
   onNavigate,
 }) => {
   const { language, t } = useLanguage();
-  const { user, isAdmin, login, loginWithGoogle, register, logout, authNotice, clearAuthNotice } = useAuth();
+  const { user, isAdmin, login, register, logout, authNotice, clearAuthNotice } = useAuth();
 
   const [mode, setMode] = useState<'login' | 'signup' | 'forgot'>(initialMode);
 
@@ -179,6 +179,9 @@ export const AuthView: React.FC<AuthViewProps> = ({
   const [confirmNewPassword, setConfirmNewPassword] = useState('');
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [noticeMsg, setNoticeMsg] = useState('');
+
+  // Đăng nhập Google bước 2: email đang chờ nhập OTP (null = chưa ở bước này)
+  const [googleOtpEmail, setGoogleOtpEmail] = useState<string | null>(null);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -481,17 +484,60 @@ export const AuthView: React.FC<AuthViewProps> = ({
     if (isSubmitting || isLockedOut) return;
 
     setErrorMsg('');
+    setNoticeMsg('');
     clearAuthNotice();
     setIsSubmitting(true);
 
     try {
-      const authUser = await loginWithGoogle(credential);
-      completeLogin(authUser);
+      // Bước 1: xác minh Google ID token ở server -> server gửi OTP về email
+      const step1 = await authService.loginWithGoogle(credential);
+      if (step1.requiresOtp) {
+        setGoogleOtpEmail(step1.email);
+        setOtpCode('');
+        setNoticeMsg(
+          t(
+            `Mã xác nhận đã được gửi tới ${step1.email}. Vui lòng kiểm tra hộp thư (kể cả Spam) và nhập mã để hoàn tất đăng nhập.`,
+            `A verification code has been sent to ${step1.email}. Check your inbox (and Spam) and enter the code to finish signing in.`
+          )
+        );
+        return;
+      }
+      completeLogin(step1.user);
     } catch (err) {
       setErrorMsg(
         err instanceof Error
           ? err.message
           : t('Đăng nhập bằng Google không thành công.', 'Google sign-in failed.')
+      );
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleGoogleOtpSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (isSubmitting || !googleOtpEmail) return;
+
+    setErrorMsg('');
+    setNoticeMsg('');
+    clearAuthNotice();
+
+    const otp = otpCode.trim();
+    if (!/^[0-9]{6}$/.test(otp)) {
+      setErrorMsg(t('Mã OTP gồm 6 chữ số.', 'The OTP must be 6 digits.'));
+      return;
+    }
+
+    setIsSubmitting(true);
+    try {
+      // Bước 2: xác nhận OTP -> server tạo session
+      const authUser = await authService.verifyGoogleOtp(googleOtpEmail, otp);
+      setGoogleOtpEmail(null);
+      setOtpCode('');
+      completeLogin(authUser);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : t('Mã OTP không đúng.', 'Incorrect OTP.')
       );
     } finally {
       setIsSubmitting(false);
@@ -763,7 +809,82 @@ export const AuthView: React.FC<AuthViewProps> = ({
               </div>
             )}
 
-            {mode === 'forgot' ? (
+            {mode === 'login' && googleOtpEmail ? (
+              <form key="google-otp-form" onSubmit={handleGoogleOtpSubmit} className="flex flex-col gap-4">
+                <div className="p-3.5 rounded-xl bg-[#0B5CD5]/5 border border-[#0B5CD5]/15 text-[11px] leading-relaxed text-[#334155] flex items-start gap-2.5">
+                  <ShieldCheck className="w-4 h-4 text-[#0B5CD5] shrink-0 mt-0.5" />
+                  <span>
+                    {t(
+                      `Bạn đã đăng nhập bằng Google với email ${googleOtpEmail}. Nhập mã xác nhận 6 chữ số vừa gửi tới hộp thư để hoàn tất.`,
+                      `You signed in with Google as ${googleOtpEmail}. Enter the 6-digit code sent to your inbox to finish.`
+                    )}
+                  </span>
+                </div>
+
+                <div>
+                  <label
+                    htmlFor="google-otp"
+                    className="block text-xs font-semibold text-[#0A1F44] mb-1.5"
+                  >
+                    {t('Mã xác nhận (6 chữ số)', 'Verification code (6 digits)')}
+                  </label>
+                  <div className="relative">
+                    <ShieldCheck className="w-4 h-4 text-[#334155] absolute left-3.5 top-3" />
+                    <input
+                      id="google-otp"
+                      name="googleOtp"
+                      type="text"
+                      inputMode="numeric"
+                      pattern="[0-9]*"
+                      maxLength={6}
+                      required
+                      autoFocus
+                      disabled={isSubmitting}
+                      value={otpCode}
+                      onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, ''))}
+                      placeholder="••••••"
+                      autoComplete="one-time-code"
+                      className="w-full pl-10 pr-3.5 py-2.5 bg-white/80 border border-[#0B5CD5]/20 rounded-xl text-sm font-mono tracking-[0.5em] text-[#0A1F44] placeholder:text-slate-400 focus:outline-none focus:border-[#0B5CD5] focus:bg-white transition-all disabled:opacity-60"
+                    />
+                  </div>
+                  <p className="mt-1 text-[11px] text-slate-400">
+                    {t('Mã có hiệu lực 10 phút.', 'The code is valid for 10 minutes.')}
+                  </p>
+                </div>
+
+                <div className="pt-2">
+                  <button
+                    type="submit"
+                    disabled={isSubmitting}
+                    className="w-full py-3 bg-[#0B5CD5] hover:bg-[#094BB3] disabled:bg-slate-400 disabled:shadow-none text-white rounded-full text-xs font-semibold shadow-[0_6px_20px_-2px_rgba(11,92,213,0.35)] transition-all flex items-center justify-center gap-2"
+                  >
+                    {isSubmitting ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        <span>{t('Đang xử lý...', 'Processing...')}</span>
+                      </>
+                    ) : (
+                      <span>{t('Xác nhận & đăng nhập', 'Confirm & sign in')}</span>
+                    )}
+                  </button>
+                </div>
+
+                <div className="pt-3 border-t border-[#0B5CD5]/10 text-center text-xs text-[#334155]">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGoogleOtpEmail(null);
+                      setOtpCode('');
+                      setNoticeMsg('');
+                      setErrorMsg('');
+                    }}
+                    className="text-[#0B5CD5] font-semibold hover:underline"
+                  >
+                    ← {t('Dùng cách đăng nhập khác', 'Use another sign-in method')}
+                  </button>
+                </div>
+              </form>
+            ) : mode === 'forgot' ? (
               <form
                 key="forgot-form"
                 onSubmit={otpSent ? handleResetSubmit : handleForgotSubmit}

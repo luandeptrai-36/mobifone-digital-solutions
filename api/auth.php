@@ -13,6 +13,7 @@
  *   { "action": "register", "email": "...", "password": "...", "name": "...",
  *     "companyName": "...", "phone": "...", "taxId": "..." }
  *   { "action": "google_login", "credential": "<Google ID token từ nút Đăng nhập bằng Google>" }
+ *   { "action": "google_verify_otp", "email": "...", "otp": "123456" }   // bước 2 của google_login
  *   { "action": "forgot_password", "email": "..." }          // gửi OTP về mail
  *   { "action": "reset_password", "email": "...", "otp": "123456", "newPassword": "..." }
  *   { "action": "me" }
@@ -269,33 +270,45 @@ function smtpSend(string $toEmail, string $subject, string $body): bool
     }
 }
 
-/** Tạo + gửi OTP đặt lại mật khẩu tới email (lưu hash, hiệu lực 10 phút). */
-function issueAndSendOtp(PDO $pdo, string $email): bool
+/** Tạo + gửi OTP tới email (lưu hash, hiệu lực 10 phút).
+ *  $purpose: 'reset' = quên mật khẩu, 'google_verify' = xác nhận đăng nhập Google. */
+function issueAndSendOtp(PDO $pdo, string $email, string $purpose = 'reset'): bool
 {
-    // Giới hạn: tối đa 3 lần gửi OTP / email / giờ
+    // Giới hạn: tối đa 3 lần gửi OTP / email / giờ (cho từng mục đích)
     $stmt = $pdo->prepare(
-        'SELECT COUNT(*) AS c FROM password_resets WHERE email = ? AND created_at > (NOW() - INTERVAL 1 HOUR)'
+        'SELECT COUNT(*) AS c FROM password_resets WHERE email = ? AND purpose = ? AND created_at > (NOW() - INTERVAL 1 HOUR)'
     );
-    $stmt->execute([$email]);
+    $stmt->execute([$email, $purpose]);
     if ((int) ($stmt->fetch()['c'] ?? 0) >= 3) {
         return false; // im lặng — không tiết lộ ra ngoài
     }
 
     $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
 
-    // Mỗi email chỉ giữ 1 mã đang hiệu lực
-    $pdo->prepare('DELETE FROM password_resets WHERE email = ?')->execute([$email]);
+    // Mỗi email chỉ giữ 1 mã đang hiệu lực cho từng mục đích
+    $pdo->prepare('DELETE FROM password_resets WHERE email = ? AND purpose = ?')
+        ->execute([$email, $purpose]);
     $pdo->prepare(
-        'INSERT INTO password_resets (email, otp_hash, expires_at, attempts)
-         VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 10 MINUTE), 0)'
-    )->execute([$email, password_hash($otp, PASSWORD_DEFAULT)]);
+        'INSERT INTO password_resets (email, otp_hash, expires_at, attempts, purpose)
+         VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 10 MINUTE), 0, ?)'
+    )->execute([$email, password_hash($otp, PASSWORD_DEFAULT), $purpose]);
 
-    $body = "Xin chào,\n\n"
-        . "Bạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu cho tài khoản MobiFone Digital Solutions.\n\n"
-        . "Mã OTP của bạn là: " . $otp . "\n\n"
-        . "Mã có hiệu lực 10 phút. Nếu không phải bạn yêu cầu, hãy bỏ qua email này.\n\n"
-        . "Trân trọng,\nMobiFone Digital Solutions";
-    return smtpSend($email, 'Mã OTP đặt lại mật khẩu — MobiFone Digital Solutions', $body);
+    if ($purpose === 'google_verify') {
+        $subject = 'Mã xác nhận đăng nhập — MobiFone Digital Solutions';
+        $body = "Xin chào,\n\n"
+            . "Bạn vừa đăng nhập vào MobiFone Digital Solutions bằng tài khoản Google.\n\n"
+            . "Mã xác nhận của bạn là: " . $otp . "\n\n"
+            . "Mã có hiệu lực 10 phút. Nếu không phải bạn yêu cầu, hãy bảo vệ tài khoản Gmail của mình ngay.\n\n"
+            . "Trân trọng,\nMobiFone Digital Solutions";
+    } else {
+        $subject = 'Mã OTP đặt lại mật khẩu — MobiFone Digital Solutions';
+        $body = "Xin chào,\n\n"
+            . "Bạn (hoặc ai đó) vừa yêu cầu đặt lại mật khẩu cho tài khoản MobiFone Digital Solutions.\n\n"
+            . "Mã OTP của bạn là: " . $otp . "\n\n"
+            . "Mã có hiệu lực 10 phút. Nếu không phải bạn yêu cầu, hãy bỏ qua email này.\n\n"
+            . "Trân trọng,\nMobiFone Digital Solutions";
+    }
+    return smtpSend($email, $subject, $body);
 }
 
 /** Kiểm tra mật khẩu mới đủ mạnh (dùng chung cho reset_password). */
@@ -547,9 +560,72 @@ try {
                 jsonResponse(['ok' => false, 'error' => 'Tài khoản đang bị vô hiệu hóa.'], 403);
             }
 
+            // Bước 2: gửi OTP xác nhận về email đã được Google xác minh.
+            // Chưa tạo session — đợi nhập đúng OTP ở action google_verify_otp.
+            if (!issueAndSendOtp($pdo, $email, 'google_verify')) {
+                jsonResponse(['ok' => false, 'error' => 'Không gửi được mã OTP. Vui lòng thử lại sau ít phút.'], 500);
+            }
+
             clearLoginFailures();
-            establishSession($row);
-            jsonResponse(['ok' => true, 'user' => userRowToAuthUser($row), 'newAccount' => $isNewAccount]);
+            jsonResponse(['ok' => true, 'requireOtp' => true, 'email' => $email, 'newAccount' => $isNewAccount]);
+
+        // -----------------------------------------------------------------
+        case 'google_verify_otp':   // Bước 2 đăng nhập Google: xác nhận OTP
+        // -----------------------------------------------------------------
+            $email = normalizeEmail((string) ($body['email'] ?? ''));
+            $otp   = trim((string) ($body['otp'] ?? ''));
+
+            if (!isValidEmailFormat($email)) {
+                jsonResponse(['ok' => false, 'error' => 'Yêu cầu không hợp lệ.'], 400);
+            }
+            if (!preg_match('/^[0-9]{6}$/', $otp)) {
+                jsonResponse(['ok' => false, 'error' => 'Mã OTP gồm 6 chữ số.'], 400);
+            }
+
+            assertNotThrottled();
+
+            $pdo = getDbConnection();
+            $stmt = $pdo->prepare(
+                "SELECT * FROM password_resets WHERE email = ? AND purpose = 'google_verify' ORDER BY id DESC LIMIT 1"
+            );
+            $stmt->execute([$email]);
+            $reset = $stmt->fetch();
+
+            $bail = function (string $msg, int $status, bool $cleanup = false) use ($pdo, $email): void {
+                if ($cleanup) {
+                    $pdo->prepare("DELETE FROM password_resets WHERE email = ? AND purpose = 'google_verify'")
+                        ->execute([$email]);
+                }
+                jsonResponse(['ok' => false, 'error' => $msg], $status);
+            };
+
+            if ($reset === false) {
+                $bail('Không tìm thấy mã xác nhận. Vui lòng đăng nhập bằng Google lại từ đầu.', 400);
+            }
+            if (strtotime((string) $reset['expires_at']) < time()) {
+                $bail('Mã OTP đã hết hạn (10 phút). Vui lòng đăng nhập bằng Google lại.', 400, true);
+            }
+            if ((int) $reset['attempts'] >= 5) {
+                $bail('Bạn đã nhập sai OTP quá nhiều lần. Vui lòng đăng nhập bằng Google lại.', 429, true);
+            }
+            if (!password_verify($otp, (string) $reset['otp_hash'])) {
+                $pdo->prepare('UPDATE password_resets SET attempts = attempts + 1 WHERE id = ?')
+                    ->execute([(int) $reset['id']]);
+                $bail('Mã OTP không đúng. Vui lòng kiểm tra lại.', 400);
+            }
+
+            $user = fetchUserByEmail($pdo, $email);
+            if ($user === null || (int) $user['is_active'] !== 1) {
+                $bail('Tài khoản không tồn tại hoặc đã bị vô hiệu hóa.', 403, true);
+            }
+
+            // OTP chỉ dùng 1 lần
+            $pdo->prepare("DELETE FROM password_resets WHERE email = ? AND purpose = 'google_verify'")
+                ->execute([$email]);
+
+            clearLoginFailures();
+            establishSession($user);
+            jsonResponse(['ok' => true, 'user' => userRowToAuthUser($user)]);
 
         // -----------------------------------------------------------------
         case 'forgot_password':   // Gửi OTP đặt lại mật khẩu về email

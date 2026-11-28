@@ -90,6 +90,7 @@ CREATE TABLE `password_resets` (
   `expires_at` datetime NOT NULL COMMENT 'Thời điểm hết hạn (10 phút sau khi cấp)',
   `attempts` tinyint(4) NOT NULL DEFAULT 0 COMMENT 'Số lần nhập sai (tối đa 5)',
   `created_at` timestamp NOT NULL DEFAULT current_timestamp(),
+  `purpose` varchar(20) NOT NULL DEFAULT 'reset' COMMENT 'reset = quên mật khẩu, google_verify = xác nhận đăng nhập Google (bước 2)',
   PRIMARY KEY (`id`),
   KEY `idx_password_resets_email` (`email`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
