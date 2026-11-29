@@ -285,9 +285,17 @@ function issueAndSendOtp(PDO $pdo, string $email, string $purpose = 'reset'): bo
 
     $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
 
-    // Mỗi email chỉ giữ 1 mã đang hiệu lực cho từng mục đích
-    $pdo->prepare('DELETE FROM password_resets WHERE email = ? AND purpose = ?')
-        ->execute([$email, $purpose]);
+    // Mỗi email chỉ giữ 1 mã ĐANG HIỆU LỰC cho từng mục đích:
+    // VÔ HIỆU HÓA mã cũ bằng UPDATE (không DELETE) — các dòng cũ phải còn lại
+    // để bộ đếm phía trên thấy lịch sử gửi trong 1 giờ. (Bản trước DELETE dòng
+    // cũ trước khi INSERT → bộ đếm luôn thấy ≤1 dòng → giới hạn 3 lần/giờ bị
+    // vô hiệu hóa hoàn toàn, gửi OTP vô hạn lần.)
+    $pdo->prepare(
+        'UPDATE password_resets SET expires_at = NOW() WHERE email = ? AND purpose = ? AND expires_at > NOW()'
+    )->execute([$email, $purpose]);
+    // Dọn các dòng đã quá 1 giờ (hết tác dụng với bộ đếm, tránh bảng phình to)
+    $pdo->prepare('DELETE FROM password_resets WHERE created_at <= (NOW() - INTERVAL 1 HOUR)')
+        ->execute();
     $pdo->prepare(
         'INSERT INTO password_resets (email, otp_hash, expires_at, attempts, purpose)
          VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 10 MINUTE), 0, ?)'
@@ -337,13 +345,45 @@ function establishSession(array $row): void
 // Giới hạn tốc độ đăng nhập: tối đa 10 lần sai liên tiếp trong 10 phút / IP
 // (file tạm trong thư mục temp của server — không cần bảng DB thêm)
 // ---------------------------------------------------------------------------
+/** IP có phải nội bộ/reserved (10.x, 172.16-31.x, 192.168.x, 127.x, CGNAT 100.64-127.x)? */
+function isInternalIp(string $ip): bool
+{
+    $ip = trim($ip);
+    if (filter_var($ip, FILTER_VALIDATE_IP) === false) {
+        return true; // chuỗi rác — coi như nội bộ để bỏ qua
+    }
+    if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) === false) {
+        return true; // private / reserved
+    }
+    $long = ip2long($ip);
+    if ($long !== false && $long >= 0x64400000 && $long <= 0x647FFFFF) {
+        return true; // 100.64.0.0/10 — CGNAT (hop nội bộ của proxy/ISP)
+    }
+    return false;
+}
+
+/** IP client cho throttle. Qua reverse proxy (Netlify), X-Forwarded-For là chuỗi
+ *  [giá-trị-client-gửi(giả-mạo-được)..., IP-client-thật, IP-nội-bộ-proxy...]
+ *  — proxy luôn APPEND IP thật vào SAU phần client gửi. Nên: quét từ PHẢI sang
+ *  TRÁI, bỏ qua IP nội bộ, IP public đầu tiên gặp chính là IP client thật.
+ *  (Bản cũ lấy phần tử đầu → bị bypass: kẻ tấn công tự đính XFF giả là dò tiếp.) */
+function trustedClientIp(): string
+{
+    $forwardedFor = (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '');
+    if ($forwardedFor !== '') {
+        $chain = array_map('trim', explode(',', $forwardedFor));
+        for ($i = count($chain) - 1; $i >= 0; $i--) {
+            if ($chain[$i] !== '' && !isInternalIp($chain[$i])) {
+                return $chain[$i];
+            }
+        }
+    }
+    return (string) ($_SERVER['REMOTE_ADDR'] ?? 'cli');
+}
+
 function throttleFilePath(): string
 {
-    // Khi đứng sau reverse proxy (Netlify), REMOTE_ADDR là IP của proxy —
-    // dùng IP client thật trong X-Forwarded-For để giới hạn theo từng người dùng.
-    $forwardedFor = (string) ($_SERVER['HTTP_X_FORWARDED_FOR'] ?? '');
-    $clientIp = $forwardedFor !== '' ? trim(explode(',', $forwardedFor)[0]) : (string) ($_SERVER['REMOTE_ADDR'] ?? 'cli');
-    return sys_get_temp_dir() . '/mobifone_login_throttle_' . md5($clientIp);
+    return sys_get_temp_dir() . '/mobifone_login_throttle_' . md5(trustedClientIp());
 }
 
 function recentLoginFailures(): array
