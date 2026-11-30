@@ -88,8 +88,19 @@ Vào <http://localhost/phpmyadmin> → tab **Import** → chọn file
 **Bước 3 — Chạy backend PHP** (từ thư mục gốc của dự án):
 
 ```bash
-php -S 127.0.0.1:8080
+php -S 127.0.0.1:8090
 ```
+
+> Dùng cổng **8090** thay vì 8080 vì 8080 hay bị chiếm bởi phần mềm khác
+> (ví dụ service của MiniTool ShadowMaker). Muốn cổng khác: đặt biến
+> `PHP_API_TARGET` khi chạy `npm run dev` (xem `vite.config.ts`).
+
+> **Yêu cầu Redis**: login/OTP đọc bộ đếm giới hạn từ Redis tại
+> `127.0.0.1:6379`. Không có Redis thì đăng nhập/OTP trả lỗi 500.
+> - **WSL2**: `wsl.exe -u root -e apt-get install -y redis-server` rồi
+>   `wsl.exe -e redis-server --daemonize yes` (Windows forward sẵn
+>   `localhost:6379` vào WSL).
+> - **Linux**: `sudo apt-get install -y redis-server` (service tự bật).
 
 **Bước 4 — Chạy frontend** (mở terminal thứ 2):
 
@@ -98,7 +109,7 @@ npm install
 npm run dev
 ```
 
-Mở **<http://localhost:3000>**. (Vite tự chuyển các gọi `/api/*` sang `127.0.0.1:8080`.)
+Mở **<http://localhost:3000>**. (Vite tự chuyển các gọi `/api/*` sang `127.0.0.1:8090`.)
 
 **Bước 5 — Tạo tài khoản admin** (chạy 1 lần, từ thư mục `database/`):
 
@@ -125,10 +136,10 @@ Nếu muốn dùng Google Client ID / tài khoản Gmail của riêng bạn:
 
 ```bash
 # Linux/Mac
-SMTP_USER=example@gmail.com SMTP_PASS='xxxxxxxxxxxxxxxx' php -S 127.0.0.1:8080
+SMTP_USER=example@gmail.com SMTP_PASS='xxxxxxxxxxxxxxxx' php -S 127.0.0.1:8090
 
 # Windows (PowerShell)
-$env:SMTP_USER='example@gmail.com'; $env:SMTP_PASS='xxxxxxxxxxxxxxxx'; php -S 127.0.0.1:8080
+$env:SMTP_USER='example@gmail.com'; $env:SMTP_PASS='xxxxxxxxxxxxxxxx'; php -S 127.0.0.1:8090
 ```
 
 > Không có SMTP thì web vẫn chạy bình thường — chỉ có OTP email là chưa gửi được.

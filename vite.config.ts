@@ -15,11 +15,11 @@ export default defineConfig(() => {
       hmr: true,
       watch: {},
       // Proxy API calls to the PHP backend during development.
-      // Default: PHP built-in server (`php -S 127.0.0.1:8080` run from the project root).
+      // Default: PHP built-in server (`php -S 127.0.0.1:8090` run from the project root).
       // Override with PHP_API_TARGET env var, e.g. an XAMPP/Laragon vhost.
       proxy: {
         '/api': {
-          target: process.env.PHP_API_TARGET || 'http://127.0.0.1:8080',
+          target: process.env.PHP_API_TARGET || 'http://127.0.0.1:8090',
           changeOrigin: true,
         },
       },
