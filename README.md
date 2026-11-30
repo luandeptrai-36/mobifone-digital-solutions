@@ -143,24 +143,36 @@ $env:SMTP_USER='example@gmail.com'; $env:SMTP_PASS='xxxxxxxxxxxxxxxx'; php -S 12
 | `DB_USER` / `DB_PASS` | `root` / *(rỗng)* | Tài khoản DB (mặc định theo XAMPP) |
 | `SMTP_HOST` / `SMTP_PORT` | `smtp.gmail.com` / `587` | Máy chủ gửi mail |
 | `SMTP_USER` / `SMTP_PASS` | *(rỗng)* | Gmail + App Password để gửi OTP |
+| `REDIS_HOST` / `REDIS_PORT` | `127.0.0.1` / `6379` | Redis lưu hash OTP + bộ đếm giới hạn |
 
 Khi chạy bằng Docker Compose, các biến này đã được đặt sẵn trong `docker-compose.yml`
-(web trỏ sang container `db`).
+(web trỏ sang container `db` và container `redis`).
+
+> **Redis** (`api/redis_client.php`) lưu hash OTP (quên mật khẩu, xác nhận đăng nhập
+> Google 2 bước) và các bộ đếm giới hạn tốc độ (gửi OTP 3 lần/giờ, nhập sai OTP 5 lần,
+> đăng nhập sai 10 lần/10 phút, form tư vấn 5 lần/10 phút). Key tự hết hạn theo TTL
+> nên không cần dọn dẹp. Client tự viết theo giao thức RESP — không cần extension
+> php-redis. Riêng máy chạy XAMPP muốn test OTP phải tự cài Redis (hoặc dùng Docker
+> Compose); không có Redis thì các tính năng OTP trả lỗi 500.
 
 ---
 
 ## Kiến trúc triển khai (production)
 
 ```
-Người dùng ──► Netlify (HTTPS, CDN) ──► /api/* ──► AWS EC2 (Apache + PHP)
-                                                        │
-                                                        ▼ (đường hầm SSH mã hóa)
-                                              MariaDB trên máy quản trị nội bộ
+Người dùng ──► Netlify (HTTPS, CDN) ──► /api/* ──► AWS EC2 (Apache + PHP + Redis*)
+                                                       │
+                                                       ▼ (đường hầm SSH mã hóa)
+                                             MariaDB trên máy quản trị nội bộ
+
+* Redis trên EC2: lưu hash OTP + bộ đếm giới hạn (rate limit) — không phụ thuộc đường hầm
 ```
 
 - Frontend đóng gói tĩnh trên **Netlify**; mọi gọi `/api/*` được proxy (rewrite) về
   **EC2** — giữ same-origin nên cookie session hoạt động không cần CORS (`netlify.toml`).
 - Backend + database chạy trên **EC2 Ubuntu**; kết nối DB đi qua đường hầm SSH.
+- **Redis** chạy cùng EC2 (chỉ nghe 127.0.0.1): OTP và bộ đếm giới hạn không phụ thuộc
+  đường hầm DB — đường hầm đứt thì đăng nhập/đăng ký lỗi, nhưng OTP đã cấp vẫn còn hiệu lực.
 - **CI/CD**: mỗi lần `git push`, GitHub Actions tự build và deploy lên cả EC2 lẫn Netlify.
 - **Backup**: cron trên EC2 nén mã nguồn hằng ngày, giữ 7 ngày gần nhất.
 

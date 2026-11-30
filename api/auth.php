@@ -25,6 +25,7 @@
 declare(strict_types=1);
 
 require_once __DIR__ . '/../database/config.php';
+require_once __DIR__ . '/redis_client.php';
 
 // ---------------------------------------------------------------------------
 // Đăng nhập bằng Google (Google Identity Services)
@@ -270,36 +271,41 @@ function smtpSend(string $toEmail, string $subject, string $body): bool
     }
 }
 
-/** Tạo + gửi OTP tới email (lưu hash, hiệu lực 10 phút).
- *  $purpose: 'reset' = quên mật khẩu, 'google_verify' = xác nhận đăng nhập Google. */
-function issueAndSendOtp(PDO $pdo, string $email, string $purpose = 'reset'): bool
+/** Key Redis chứa hash OTP + số lần nhập sai của email này (theo mục đích). */
+function otpRedisKey(string $email, string $purpose): string
 {
-    // Giới hạn: tối đa 3 lần gửi OTP / email / giờ (cho từng mục đích)
-    $stmt = $pdo->prepare(
-        'SELECT COUNT(*) AS c FROM password_resets WHERE email = ? AND purpose = ? AND created_at > (NOW() - INTERVAL 1 HOUR)'
-    );
-    $stmt->execute([$email, $purpose]);
-    if ((int) ($stmt->fetch()['c'] ?? 0) >= 3) {
+    // md5 để key ngắn + không đưa email thô vào tên key
+    return 'mbf:otp:' . $purpose . ':' . md5(strtolower($email));
+}
+
+/** Tạo + gửi OTP tới email (lưu hash trong Redis, hiệu lực 10 phút).
+ *  $purpose: 'reset' = quên mật khẩu, 'google_verify' = xác nhận đăng nhập Google. */
+function issueAndSendOtp(string $email, string $purpose = 'reset'): bool
+{
+    $redis = mbfRedis();
+
+    // Giới hạn: tối đa 3 lần gửi OTP / email / giờ (riêng từng mục đích).
+    // Bộ đếm là 1 key Redis TTL 1 giờ — tự hết hạn, KHÔNG cần giữ lại "dòng
+    // cũ" như khi lưu bảng DB. (Bản lưu bảng password_resets phải vô hiệu hóa
+    // mã cũ bằng UPDATE thay vì DELETE, nếu không bộ đếm luôn thấy ≤1 dòng
+    // và giới hạn 3 lần/giờ bị vô hiệu hóa hoàn toàn.)
+    $cntKey = 'mbf:otpsend:' . $purpose . ':' . md5(strtolower($email));
+    $sent   = $redis->incr($cntKey);
+    if ($sent === 1) {
+        $redis->expire($cntKey, 3600); // cửa sổ 1 giờ tính từ lần gửi đầu
+    }
+    if ($sent > 3) {
         return false; // im lặng — không tiết lộ ra ngoài
     }
 
     $otp = str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
 
-    // Mỗi email chỉ giữ 1 mã ĐANG HIỆU LỰC cho từng mục đích:
-    // VÔ HIỆU HÓA mã cũ bằng UPDATE (không DELETE) — các dòng cũ phải còn lại
-    // để bộ đếm phía trên thấy lịch sử gửi trong 1 giờ. (Bản trước DELETE dòng
-    // cũ trước khi INSERT → bộ đếm luôn thấy ≤1 dòng → giới hạn 3 lần/giờ bị
-    // vô hiệu hóa hoàn toàn, gửi OTP vô hạn lần.)
-    $pdo->prepare(
-        'UPDATE password_resets SET expires_at = NOW() WHERE email = ? AND purpose = ? AND expires_at > NOW()'
-    )->execute([$email, $purpose]);
-    // Dọn các dòng đã quá 1 giờ (hết tác dụng với bộ đếm, tránh bảng phình to)
-    $pdo->prepare('DELETE FROM password_resets WHERE created_at <= (NOW() - INTERVAL 1 HOUR)')
-        ->execute();
-    $pdo->prepare(
-        'INSERT INTO password_resets (email, otp_hash, expires_at, attempts, purpose)
-         VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 10 MINUTE), 0, ?)'
-    )->execute([$email, password_hash($otp, PASSWORD_DEFAULT), $purpose]);
+    // Mỗi email chỉ giữ 1 mã ĐANG HIỆU LỰC cho từng mục đích: ghi ĐÈ key cũ
+    // (hash cũ bị thay = mã cũ tự vô hiệu, kể cả khi chưa hết 10 phút).
+    $redis->setEx(otpRedisKey($email, $purpose), 600, json_encode([
+        'h' => password_hash($otp, PASSWORD_DEFAULT), // chỉ lưu hash, không lưu mã
+        'a' => 0,                                     // số lần nhập SAI của mã này
+    ]));
 
     if ($purpose === 'google_verify') {
         $subject = 'Mã xác nhận đăng nhập — MobiFone Digital Solutions';
@@ -342,8 +348,7 @@ function establishSession(array $row): void
 }
 
 // ---------------------------------------------------------------------------
-// Giới hạn tốc độ đăng nhập: tối đa 10 lần sai liên tiếp trong 10 phút / IP
-// (file tạm trong thư mục temp của server — không cần bảng DB thêm)
+// IP client + giới hạn tốc độ đăng nhập (throttle)
 // ---------------------------------------------------------------------------
 /** IP có phải nội bộ/reserved (10.x, 172.16-31.x, 192.168.x, 127.x, CGNAT 100.64-127.x)? */
 function isInternalIp(string $ip): bool
@@ -381,34 +386,21 @@ function trustedClientIp(): string
     return (string) ($_SERVER['REMOTE_ADDR'] ?? 'cli');
 }
 
-function throttleFilePath(): string
-{
-    return sys_get_temp_dir() . '/mobifone_login_throttle_' . md5(trustedClientIp());
-}
+// ---------------------------------------------------------------------------
+// Giới hạn tốc độ đăng nhập: tối đa 10 lần sai liên tiếp trong 10 phút / IP
+// (bộ đếm trong Redis — key tự hết hạn sau 10 phút, không cần dọn file tạm)
+// ---------------------------------------------------------------------------
 
-function recentLoginFailures(): array
+function loginFailKey(): string
 {
-    $path = throttleFilePath();
-    if (!is_file($path)) {
-        return [];
-    }
-    $decoded = json_decode((string) file_get_contents($path), true);
-    if (!is_array($decoded)) {
-        return [];
-    }
-    $now = time();
-    $recent = [];
-    foreach ($decoded as $ts) {
-        if (is_int($ts) && $ts > $now - 600) {
-            $recent[] = $ts;
-        }
-    }
-    return $recent;
+    // md5 để key ngắn + không lộ IP thô vào tên key khi ai đó xem Redis
+    return 'mbf:loginfail:' . md5(trustedClientIp());
 }
 
 function assertNotThrottled(): void
 {
-    if (count(recentLoginFailures()) >= 10) {
+    $fails = (int) (mbfRedis()->get(loginFailKey()) ?? 0);
+    if ($fails >= 10) {
         jsonResponse([
             'ok'    => false,
             'error' => 'Bạn đã nhập sai quá nhiều lần. Vui lòng thử lại sau 10 phút.',
@@ -418,17 +410,17 @@ function assertNotThrottled(): void
 
 function recordLoginFailure(): void
 {
-    $failures   = recentLoginFailures();
-    $failures[] = time();
-    file_put_contents(throttleFilePath(), json_encode($failures), LOCK_EX);
+    $redis = mbfRedis();
+    $key   = loginFailKey();
+    $n     = $redis->incr($key);
+    if ($n === 1) {
+        $redis->expire($key, 600); // cửa sổ 10 phút tính từ lần sai đầu tiên
+    }
 }
 
 function clearLoginFailures(): void
 {
-    $path = throttleFilePath();
-    if (is_file($path)) {
-        @unlink($path);
-    }
+    mbfRedis()->del(loginFailKey());
 }
 
 // ---------------------------------------------------------------------------
@@ -602,7 +594,7 @@ try {
 
             // Bước 2: gửi OTP xác nhận về email đã được Google xác minh.
             // Chưa tạo session — đợi nhập đúng OTP ở action google_verify_otp.
-            if (!issueAndSendOtp($pdo, $email, 'google_verify')) {
+            if (!issueAndSendOtp($email, 'google_verify')) {
                 jsonResponse(['ok' => false, 'error' => 'Không gửi được mã OTP. Vui lòng thử lại sau ít phút.'], 500);
             }
 
@@ -625,32 +617,35 @@ try {
             assertNotThrottled();
 
             $pdo = getDbConnection();
-            $stmt = $pdo->prepare(
-                "SELECT * FROM password_resets WHERE email = ? AND purpose = 'google_verify' ORDER BY id DESC LIMIT 1"
-            );
-            $stmt->execute([$email]);
-            $reset = $stmt->fetch();
 
-            $bail = function (string $msg, int $status, bool $cleanup = false) use ($pdo, $email): void {
+            // OTP lưu trong Redis: {"h": <bcrypt hash>, "a": <số lần nhập sai>}
+            // Key có TTL 10 phút — hết hạn là key biến mất, không cần so ngày.
+            $redis = mbfRedis();
+            $otpKey = otpRedisKey($email, 'google_verify');
+            $raw    = $redis->get($otpKey);
+            $reset  = is_string($raw) ? json_decode($raw, true) : null;
+            $hash   = is_array($reset) ? (string) ($reset['h'] ?? '') : '';
+            $att    = is_array($reset) ? (int) ($reset['a'] ?? 0) : 0;
+
+            $bail = function (string $msg, int $status, bool $cleanup = false) use ($redis, $otpKey): void {
                 if ($cleanup) {
-                    $pdo->prepare("DELETE FROM password_resets WHERE email = ? AND purpose = 'google_verify'")
-                        ->execute([$email]);
+                    $redis->del($otpKey); // chốt: phải gửi lại mã mới từ đầu
                 }
                 jsonResponse(['ok' => false, 'error' => $msg], $status);
             };
 
-            if ($reset === false) {
+            if ($raw === null || $hash === '') {
                 $bail('Không tìm thấy mã xác nhận. Vui lòng đăng nhập bằng Google lại từ đầu.', 400);
             }
-            if (strtotime((string) $reset['expires_at']) < time()) {
-                $bail('Mã OTP đã hết hạn (10 phút). Vui lòng đăng nhập bằng Google lại.', 400, true);
-            }
-            if ((int) $reset['attempts'] >= 5) {
+            if ($att >= 5) {
                 $bail('Bạn đã nhập sai OTP quá nhiều lần. Vui lòng đăng nhập bằng Google lại.', 429, true);
             }
-            if (!password_verify($otp, (string) $reset['otp_hash'])) {
-                $pdo->prepare('UPDATE password_resets SET attempts = attempts + 1 WHERE id = ?')
-                    ->execute([(int) $reset['id']]);
+            if (!password_verify($otp, $hash)) {
+                // Tăng số lần sai, GIỮ nguyên thời gian còn lại của key
+                $left = $redis->ttl($otpKey);
+                if ($left > 0) {
+                    $redis->setEx($otpKey, $left, json_encode(['h' => $hash, 'a' => $att + 1]));
+                }
                 $bail('Mã OTP không đúng. Vui lòng kiểm tra lại.', 400);
             }
 
@@ -659,9 +654,8 @@ try {
                 $bail('Tài khoản không tồn tại hoặc đã bị vô hiệu hóa.', 403, true);
             }
 
-            // OTP chỉ dùng 1 lần
-            $pdo->prepare("DELETE FROM password_resets WHERE email = ? AND purpose = 'google_verify'")
-                ->execute([$email]);
+            // OTP chỉ dùng 1 lần: xóa key ngay khi xác nhận đúng
+            $redis->del($otpKey);
 
             clearLoginFailures();
             establishSession($user);
@@ -681,7 +675,7 @@ try {
             // Luôn trả thông báo chung — không tiết lộ email nào có tài khoản
             // (tránh kẻ xấu dò danh sách thành viên)
             if ($row !== null && (int) $row['is_active'] === 1) {
-                issueAndSendOtp($pdo, $email); // nếu SMTP chưa cấu hình -> chỉ log server
+                issueAndSendOtp($email); // nếu SMTP chưa cấu hình -> chỉ log server
             }
 
             jsonResponse([
@@ -706,29 +700,34 @@ try {
 
             $pdo = getDbConnection();
 
-            $stmt = $pdo->prepare('SELECT * FROM password_resets WHERE email = ? ORDER BY id DESC LIMIT 1');
-            $stmt->execute([$email]);
-            $reset = $stmt->fetch();
+            // OTP lưu trong Redis: {"h": <bcrypt hash>, "a": <số lần nhập sai>}
+            // Key có TTL 10 phút — hết hạn là key biến mất, không cần so ngày.
+            $redis  = mbfRedis();
+            $otpKey = otpRedisKey($email, 'reset');
+            $raw    = $redis->get($otpKey);
+            $reset  = is_string($raw) ? json_decode($raw, true) : null;
+            $hash   = is_array($reset) ? (string) ($reset['h'] ?? '') : '';
+            $att    = is_array($reset) ? (int) ($reset['a'] ?? 0) : 0;
 
-            $bail = function (string $msg, int $status, bool $cleanup = false) use ($pdo, $email, $stmt): void {
+            $bail = function (string $msg, int $status, bool $cleanup = false) use ($redis, $otpKey): void {
                 if ($cleanup) {
-                    $pdo->prepare('DELETE FROM password_resets WHERE email = ?')->execute([$email]);
+                    $redis->del($otpKey); // chốt: phải gửi lại mã mới
                 }
                 jsonResponse(['ok' => false, 'error' => $msg], $status);
             };
 
-            if ($reset === false) {
+            if ($raw === null || $hash === '') {
                 $bail('Không tìm thấy yêu cầu đặt lại mật khẩu. Vui lòng gửi lại mã OTP.', 400);
             }
-            if (strtotime((string) $reset['expires_at']) < time()) {
-                $bail('Mã OTP đã hết hạn (10 phút). Vui lòng gửi lại mã mới.', 400, true);
-            }
-            if ((int) $reset['attempts'] >= 5) {
+            if ($att >= 5) {
                 $bail('Bạn đã nhập sai OTP quá nhiều lần. Vui lòng gửi lại mã mới.', 429, true);
             }
-            if (!password_verify($otp, (string) $reset['otp_hash'])) {
-                $pdo->prepare('UPDATE password_resets SET attempts = attempts + 1 WHERE id = ?')
-                    ->execute([(int) $reset['id']]);
+            if (!password_verify($otp, $hash)) {
+                // Tăng số lần sai, GIỮ nguyên thời gian còn lại của key
+                $left = $redis->ttl($otpKey);
+                if ($left > 0) {
+                    $redis->setEx($otpKey, $left, json_encode(['h' => $hash, 'a' => $att + 1]));
+                }
                 $bail('Mã OTP không đúng. Vui lòng kiểm tra lại.', 400);
             }
 
@@ -740,7 +739,7 @@ try {
             // Đổi mật khẩu + dọn OTP (mỗi OTP chỉ dùng 1 lần)
             $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?')
                 ->execute([password_hash($newPassword, PASSWORD_DEFAULT), (int) $user['id']]);
-            $pdo->prepare('DELETE FROM password_resets WHERE email = ?')->execute([$email]);
+            $redis->del($otpKey);
 
             clearLoginFailures();
             jsonResponse(['ok' => true, 'message' => 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.']);

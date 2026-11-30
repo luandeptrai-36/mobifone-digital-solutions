@@ -35,6 +35,22 @@ services:
       timeout: 5s
       retries: 12
 
+  # ---------- Redis: lưu hash OTP + bộ đếm giới hạn (rate limit) ----------
+  # Không lưu dữ liệu quan trọng lâu dài — chỉ OTP (10 phút) + bộ đếm (1 giờ),
+  # mất dữ liệu khi down -v cũng không sao (người dùng gửi lại mã là xong).
+  redis:
+    image: redis:7-alpine
+    container_name: mobifone-redis
+    restart: unless-stopped
+    # Không mở cổng ra ngoài máy chủ — chỉ container web nối được qua mạng nội bộ
+    expose:
+      - "6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
   # ---------- Web: Apache + PHP + code ----------
   web:
     build: .
@@ -49,9 +65,14 @@ services:
       DB_NAME: mobifone_enterprise
       DB_USER: aws_app
       DB_PASS: Mbf@2026Demo
+      # api/redis_client.php đọc biến này — trỏ vào container Redis bên trên
+      REDIS_HOST: redis
+      REDIS_PORT: "6379"
     depends_on:
       db:
         condition: service_healthy   # đợi MySQL sẵn sàng mới bật web
+      redis:
+        condition: service_healthy   # đợi Redis sẵn sàng mới bật web
 
 volumes:
   db_data:

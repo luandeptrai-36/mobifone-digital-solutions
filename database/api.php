@@ -31,6 +31,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'OPTIONS') {
 }
 
 require_once __DIR__ . '/config.php';
+require_once __DIR__ . '/../api/redis_client.php';
 
 /** Chỉ cho phép ADMIN qua (session do api/auth.php thiết lập). */
 function requireAdminApi(): void
@@ -73,29 +74,20 @@ function apiClientIp(): string
     return (string) ($_SERVER['REMOTE_ADDR'] ?? 'cli');
 }
 
-/** Giới hạn N lần ghi / 10 phút / IP (file tạm, giống throttle login). */
+/** Giới hạn N lần ghi / 10 phút / IP (bộ đếm Redis, giống throttle login). */
 function assertInquiryThrottle(int $max = 5): void
 {
-    $path = sys_get_temp_dir() . '/mobifone_inquiry_throttle_' . md5(apiClientIp());
-    $now  = time();
-    $hits = [];
-    if (is_file($path)) {
-        $decoded = json_decode((string) file_get_contents($path), true);
-        if (is_array($decoded)) {
-            foreach ($decoded as $ts) {
-                if (is_int($ts) && $ts > $now - 600) {
-                    $hits[] = $ts;
-                }
-            }
-        }
+    $redis = mbfRedis();
+    $key   = 'mbf:inq:' . md5(apiClientIp());
+    $hits  = $redis->incr($key);
+    if ($hits === 1) {
+        $redis->expire($key, 600); // cửa sổ 10 phút tính từ lần gửi đầu
     }
-    if (count($hits) >= $max) {
+    if ($hits > $max) {
         http_response_code(429);
         echo json_encode(['success' => false, 'error' => 'Bạn đã gửi quá nhiều yêu cầu. Vui lòng thử lại sau 10 phút.']);
         exit;
     }
-    $hits[] = $now;
-    file_put_contents($path, json_encode($hits), LOCK_EX);
 }
 
 try {
