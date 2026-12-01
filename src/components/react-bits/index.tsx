@@ -42,6 +42,7 @@ export const SmoothScrollProvider: React.FC<{ children: React.ReactNode }> = ({ 
   useEffect(() => {
     if (effectiveReducedMotion) {
       setLenisInstance(null);
+      (window as unknown as { __mbfLenis?: Lenis | null }).__mbfLenis = null;
       return;
     }
 
@@ -54,6 +55,10 @@ export const SmoothScrollProvider: React.FC<{ children: React.ReactNode }> = ({ 
     });
 
     setLenisInstance(lenis);
+    // Expose ra window để App.tsx reset scroll (scrollTo(0,0)) qua chính Lenis —
+    // nếu dùng window.scrollTo thẳng, Lenis vẫn đang animation sẽ bặm lại và
+    // trang kẹt giữa khi chuyển view.
+    (window as unknown as { __mbfLenis?: Lenis | null }).__mbfLenis = lenis;
 
     lenis.on('scroll', ScrollTrigger.update);
 
@@ -65,6 +70,7 @@ export const SmoothScrollProvider: React.FC<{ children: React.ReactNode }> = ({ 
     gsap.ticker.lagSmoothing(0);
 
     return () => {
+      (window as unknown as { __mbfLenis?: Lenis | null }).__mbfLenis = null;
       gsap.ticker.remove(updateTicker);
       lenis.destroy();
       setLenisInstance(null);

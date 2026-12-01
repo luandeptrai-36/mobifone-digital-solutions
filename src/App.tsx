@@ -187,8 +187,19 @@ function AppShell() {
   // Chuyển view/mục -> về đầu trang NGAY LẬP TỨC.
   // Không dùng behavior:'smooth' vì khi trang mới render lại giữa lúc đang
   // cuộn mượt, animation dễ bị huỷ -> kẹt giữa trang (bug cũ).
+  // QUAN TRỌNG: trang public dùng Lenis smooth-scroll — nếu Lenis còn đang
+  // animation (vừa cuộn xong click tab ngay), window.scrollTo bị Lenis bặm lại
+  // nên phải reset QUA Lenis (immediate + force để hủy animation đang chạy);
+  // chỉ fallback về window.scrollTo khi Lenis không hoạt động (reduced motion,
+  // trang admin không có SmoothScrollProvider).
   useEffect(() => {
-    window.scrollTo(0, 0);
+    const lenis = (window as unknown as { __mbfLenis?: { scrollTo: (t: number, o?: object) => void } | null }).__mbfLenis;
+    if (lenis) {
+      lenis.scrollTo(0, { immediate: true, force: true });
+      window.scrollTo(0, 0);
+    } else {
+      window.scrollTo(0, 0);
+    }
   }, [currentView, adminSection, selectedProductForDetail]);
 
   const handleNavigateCategory = (cat: ProductCategory) => {
