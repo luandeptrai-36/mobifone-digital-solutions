@@ -157,6 +157,23 @@ function AppShell() {
     }
   }, []);
 
+  // PHẢI dùng useCallback (tham chiếu ổn định): nếu truyền arrow function inline
+  // vào AuthProvider/AdminRoute, mỗi lần App render (mỗi lần click tab) tham chiếu
+  // mới → effect trong AuthContext gọi verifySession() lại từ đầu → guard AdminRoute
+  // hiện "Đang xác thực quyền truy cập..." mỗi khi chuyển tab dù đã đăng nhập.
+  const handleSessionExpired = useCallback(
+    () => handleNavigate('login', { replace: true }),
+    []
+  );
+  const handleRedirectLogin = useCallback(
+    () => handleNavigate('login', { replace: true }),
+    []
+  );
+  const handleRedirectHome = useCallback(
+    () => handleNavigate('home', { replace: true }),
+    []
+  );
+
   // Listen to browser back/forward navigation
   useEffect(() => {
     const onPopState = () => {
@@ -216,11 +233,11 @@ function AppShell() {
   };
 
   return (
-    <AuthProvider onSessionExpired={() => handleNavigate('login', { replace: true })}>
+    <AuthProvider onSessionExpired={handleSessionExpired}>
       {currentView === 'admin' ? (
         <AdminRoute
-          onRedirectLogin={() => handleNavigate('login', { replace: true })}
-          onRedirectHome={() => handleNavigate('home', { replace: true })}
+          onRedirectLogin={handleRedirectLogin}
+          onRedirectHome={handleRedirectHome}
         >
           <AdminLayout
             activeSection={adminSection}
